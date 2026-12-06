@@ -27,7 +27,20 @@ export default function ResultCard({
     >
       <span className="head">
         <span className="badge">{LETTERS[index]}</span>
-        <span className="name">{venue.name}</span>
+        <span className="name">
+          {venue.googleMapsUri ? (
+            <a
+              href={venue.googleMapsUri}
+              target="_blank"
+              rel="noopener noreferrer"
+              translate="no"
+            >
+              {venue.name}
+            </a>
+          ) : (
+            venue.name
+          )}
+        </span>
       </span>
       <span className="meta">
         Longest trip {formatMinutes(venue.longest)} min,{" "}

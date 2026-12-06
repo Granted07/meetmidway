@@ -15,15 +15,18 @@ export function scoreVenues(
 
       const validTimes = times as number[];
       const validDistances = venueDistances as number[];
-      return {
+      const scoredVenue: ScoredVenue = {
         name: venue.name,
         lat: venue.lat,
         lon: venue.lon,
+        ...(venue.googlePlaceId ? { googlePlaceId: venue.googlePlaceId } : {}),
+        ...(venue.googleMapsUri ? { googleMapsUri: venue.googleMapsUri } : {}),
         times: validTimes,
         distances: validDistances,
         total: validTimes.reduce((sum, time) => sum + time, 0),
         longest: Math.max(...validTimes),
-      } satisfies ScoredVenue;
+      };
+      return scoredVenue;
     })
     .filter((venue): venue is ScoredVenue => venue !== null);
 }

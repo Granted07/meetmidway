@@ -142,6 +142,14 @@ export const routeCache = new MemoryLruCache<string, import("../types").RoadRout
 export const routeCoalescer = new MemoryRequestCoalescer();
 export const routeIpLimit = new MemorySlidingWindowLimit(60, 60 * 1000);
 
+function parseGoogleDailyCap(): number {
+  const configured = Number.parseInt(process.env.GOOGLE_PLACES_DAILY_CAP ?? "100", 10);
+  return Number.isFinite(configured) && configured >= 0 ? configured : 100;
+}
+
+export const googlePlacesBudget = new UtcDailyGeoapifyBudget(parseGoogleDailyCap());
+export const googlePlacesIpLimit = new MemorySlidingWindowLimit(20, 60 * 1000);
+
 export type SuggestionResult = {
   suggestions: Suggestion[];
   source: "geoapify" | "photon";

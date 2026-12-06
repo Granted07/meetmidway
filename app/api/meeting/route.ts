@@ -121,7 +121,9 @@ export async function POST(request: NextRequest) {
     }
 
     const seed = geometricMedian(located);
-    const venues = (await fetchVenues(seed, body.venueType as AmenityValue)).slice(
+    const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    const visitorIp = forwardedIp || "local";
+    const venues = (await fetchVenues(seed, body.venueType as AmenityValue, visitorIp)).slice(
       0,
       Math.max(0, 100 - located.length)
     );

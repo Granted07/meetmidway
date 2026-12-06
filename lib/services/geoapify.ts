@@ -4,6 +4,7 @@ import { ExternalApiError } from "../server/errors";
 import { fetchJsonWithTimeout, type UpstreamHttpError } from "../server/fetch";
 import { logger } from "../server/logger";
 import { geoapifyBudget } from "../server/guards";
+import { fetchGoogleVenues } from "./googlePlaces";
 
 const RADII = [1500, 4000, 10000] as const;
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -59,23 +60,25 @@ function cacheVenues(key: string, venues: Venue[]): void {
   }
 }
 
-export async function fetchVenues(seed: Point, amenities: AmenityValue): Promise<Venue[]> {
+export async function fetchVenues(
+  seed: Point,
+  amenities: AmenityValue,
+  ip = "local"
+): Promise<Venue[]> {
+  const googleVenues = await fetchGoogleVenues(seed, amenities, ip);
+  if (googleVenues.length >= 6) {
+    return googleVenues.slice(0, 20);
+  }
+
+  const cacheKey = getCacheKey(seed, amenities);
+
+  const cached = getCachedVenue(cacheKey);
+  if (cached) return cached;
+
   const apiKey = process.env.GEOAPIFY_API_KEY?.trim();
   if (!apiKey) {
     logger.error("GEOAPIFY_API_KEY is not set");
     throw new ExternalApiError("Venue search is not configured.", "Geoapify", 500);
-  }
-
-  const cacheKey = getCacheKey(seed, amenities);
-  const cached = getCachedVenue(cacheKey);
-  if (cached) return cached;
-
-  if (!geoapifyBudget.tryConsume(1)) {
-    throw new ExternalApiError(
-      "Geoapify daily limit reached. Try again later.",
-      "Geoapify",
-      429
-    );
   }
 
   const categories = CATEGORY_MAP[amenities];

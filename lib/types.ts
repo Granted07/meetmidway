@@ -31,6 +31,8 @@ export type LocatedPerson = Point & {
 export type Venue = Point & {
   name: string;
   away: number;
+  googlePlaceId?: string;
+  googleMapsUri?: string;
 };
 
 export type ScoredVenue = Omit<Venue, "away"> & {

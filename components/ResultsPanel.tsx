@@ -50,7 +50,15 @@ export default function ResultsPanel({
         >
           Geoapify
         </a>{" "}
-        © OpenStreetMap contributors
+        © OpenStreetMap contributors. Places may also be provided by{" "}
+        <a
+          href="https://www.google.com/maps"
+          target="_blank"
+          rel="noopener noreferrer"
+          translate="no"
+        >
+          Google Maps
+        </a>
         {routesPending && (
           <span className="route-loading"> Loading road routes</span>
         )}
