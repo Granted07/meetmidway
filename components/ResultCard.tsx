@@ -1,5 +1,7 @@
+import type { CSSProperties, PointerEvent } from "react";
+import AnimatedNumber from "./AnimatedNumber";
 import { COLORS, LETTERS } from "../lib/constants";
-import { formatKm, formatMinutes, formatRating, formatCount } from "../lib/format";
+import { formatCount, formatKm, formatMinutes, formatRating } from "../lib/format";
 import type { LocatedPerson, ScoredVenue } from "../lib/types";
 
 type ResultCardProps = {
@@ -9,6 +11,7 @@ type ResultCardProps = {
   people: LocatedPerson[];
   longestOverall: number;
   onSelect: () => void;
+  onHover: (index: number | null) => void;
 };
 
 export default function ResultCard({
@@ -18,64 +21,110 @@ export default function ResultCard({
   people,
   longestOverall,
   onSelect,
+  onHover,
 }: ResultCardProps) {
+  const onMove = (event: PointerEvent<HTMLDivElement>): void => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty("--cx", `${event.clientX - rect.left}px`);
+    event.currentTarget.style.setProperty("--cy", `${event.clientY - rect.top}px`);
+  };
+
+  const hasRating = venue.rating !== undefined && !!venue.ratingCount;
+
   return (
-    <button
-      type="button"
+    <div
       className={"card" + (active ? " on" : "")}
-      onClick={onSelect}
+      onPointerMove={onMove}
+      onPointerEnter={() => onHover(index)}
+      onPointerLeave={() => onHover(null)}
     >
-      <span className="head">
-        <span className="badge">{LETTERS[index]}</span>
-        <span className="name">
-          {venue.googleMapsUri ? (
-            <a
-              href={venue.googleMapsUri}
-              target="_blank"
-              rel="noopener noreferrer"
-              translate="no"
-            >
-              {venue.name}
-            </a>
-          ) : (
-            venue.name
-          )}
-        </span>
-      </span>
-      {venue.rating !== undefined && venue.ratingCount ? (
-        <span className="rating" title="Google Maps rating and number of reviews">
-          <span className="star" aria-hidden="true">★</span>
-          {formatRating(venue.rating)}
-          <span className="rating-count">({formatCount(venue.ratingCount)})</span>
-        </span>
-      ) : null}
-      <span className="meta">
-        Longest trip {formatMinutes(venue.longest)} min,{" "}
-        {formatMinutes(venue.total)} min combined
-      </span>
-      <span>
-        {venue.times.map((time, personIndex) => {
-          const person = people[personIndex];
-          if (!person) return null;
-          const color = COLORS[person.colorIndex % COLORS.length];
-          return (
-            <span key={personIndex} className="bar-row">
-              <span className="bar-dot" style={{ background: color }} />
-              <span
-                className="bar"
-                style={{
-                  width: `${(time / longestOverall) * 100}%`,
-                  background: color,
-                }}
-              />
-              <span className="bar-min">
-                {formatMinutes(time)} min ·{" "}
-                {formatKm(venue.distances[personIndex] ?? 0)}
+      <button
+        type="button"
+        className="card-hit"
+        aria-pressed={active}
+        aria-label={`Show ${venue.name}`}
+        onClick={onSelect}
+        onFocus={() => onHover(index)}
+        onBlur={() => onHover(null)}
+      />
+
+      <div className="card-body">
+        <div className="card-head">
+          <span className="badge">{LETTERS[index]}</span>
+          <span className="card-title">
+            <span className="name">{venue.name}</span>
+            {(hasRating || venue.googleMapsUri) && (
+              <span className="card-sub">
+                {hasRating && (
+                  <span className="rating" title="Google Maps rating and reviews">
+                    <svg className="star" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                      <path
+                        d="M6 .8l1.5 3.2 3.5.4-2.6 2.4.7 3.5L6 8.5 2.9 10.3l.7-3.5L1 4.4l3.5-.4z"
+                        fill="currentColor"
+                      />
+                    </svg>
+                    {formatRating(venue.rating as number)}
+                    <span className="rating-count">{formatCount(venue.ratingCount as number)}</span>
+                  </span>
+                )}
+                {venue.googleMapsUri && (
+                  <a
+                    className="card-out"
+                    href={venue.googleMapsUri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${venue.name} in Google Maps`}
+                  >
+                    <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                      <path d="M3 9l6-6M4 3h5v5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </a>
+                )}
               </span>
-            </span>
-          );
-        })}
-      </span>
-    </button>
+            )}
+          </span>
+          <span className="peak" title="Longest trip">
+            <AnimatedNumber
+              value={formatMinutes(venue.longest)}
+              delay={index * 120 + 250}
+            />
+            <sup>′</sup>
+          </span>
+        </div>
+
+        <div className="rows">
+          {venue.times.map((time, personIndex) => {
+            const person = people[personIndex];
+            if (!person) return null;
+            return (
+              <div
+                key={personIndex}
+                className="row"
+                style={
+                  {
+                    "--c": COLORS[person.colorIndex % COLORS.length],
+                    "--w": Math.max(0.04, time / longestOverall),
+                    "--r": personIndex,
+                  } as CSSProperties
+                }
+              >
+                <span className="row-dot" />
+                <span className="row-bar">
+                  <span className="row-fill" />
+                </span>
+                <span className="row-val">
+                  <AnimatedNumber
+                    value={formatMinutes(time)}
+                    delay={index * 120 + personIndex * 70 + 250}
+                  />
+                  ′
+                  <span className="row-km">{formatKm(venue.distances[personIndex] ?? 0)}</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }

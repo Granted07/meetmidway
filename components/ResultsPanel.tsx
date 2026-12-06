@@ -1,3 +1,7 @@
+"use client";
+
+import type { CSSProperties } from "react";
+import { useEffect, useRef } from "react";
 import ResultCard from "./ResultCard";
 import type { LocatedPerson, ScoredVenue } from "../lib/types";
 
@@ -7,6 +11,7 @@ type ResultsPanelProps = {
   active: number;
   setActive: (index: number) => void;
   routesPending: boolean;
+  onHover: (index: number | null) => void;
 };
 
 export default function ResultsPanel({
@@ -15,19 +20,35 @@ export default function ResultsPanel({
   active,
   setActive,
   routesPending,
+  onHover,
 }: ResultsPanelProps) {
+  const items = useRef<Array<HTMLLIElement | null>>([]);
+
+  // Keep the selected card in view (e.g. after clicking a pin on the map).
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    items.current[active]?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "nearest",
+    });
+  }, [active, ranked]);
+
   if (ranked.length === 0) return null;
 
-  const longestOverall = Math.max(
-    1,
-    ...ranked.map((venue) => venue.longest)
-  );
+  const longestOverall = Math.max(1, ...ranked.map((venue) => venue.longest));
 
   return (
     <>
+      <div className={"route-progress" + (routesPending ? " on" : "")} aria-hidden="true" />
       <ol className="results">
         {ranked.map((venue, index) => (
-          <li key={`${venue.name}-${venue.lat}-${venue.lon}`}>
+          <li
+            key={`${venue.name}-${venue.lat}-${venue.lon}`}
+            ref={(element) => {
+              items.current[index] = element;
+            }}
+            style={{ "--i": index } as CSSProperties}
+          >
             <ResultCard
               venue={venue}
               index={index}
@@ -35,34 +56,11 @@ export default function ResultsPanel({
               people={people}
               longestOverall={longestOverall}
               onSelect={() => setActive(index)}
+              onHover={onHover}
             />
           </li>
         ))}
       </ol>
-      <p className="note">
-        Times and distances are by road (car) using OpenStreetMap data via OSRM.
-        Solid lines are road routes; dashed lines are straight-line placeholders
-        while routes load or are unavailable. Places and address search by{" "}
-        <a
-          href="https://www.geoapify.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Geoapify
-        </a>{" "}
-        © OpenStreetMap contributors. Ratings, review counts and some places come from{" "}
-        <a
-          href="https://www.google.com/maps"
-          target="_blank"
-          rel="noopener noreferrer"
-          translate="no"
-        >
-          Google Maps
-        </a>
-        {routesPending && (
-          <span className="route-loading"> Loading road routes</span>
-        )}
-      </p>
     </>
   );
 }

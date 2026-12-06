@@ -1,6 +1,6 @@
 "use client";
 
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 import { useEffect, useId, useState } from "react";
 import type { Suggestion } from "../lib/types";
 import {
@@ -104,7 +104,9 @@ export default function AddressInput({
             ? `${listboxId}-option-${highlightedIndex}`
             : undefined
         }
-        placeholder={index === 0 ? "Your address or area" : "Their address or area"}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={index === 0 ? "from…" : "and from…"}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
@@ -118,19 +120,16 @@ export default function AddressInput({
       />
 
       {open && suggestions.length > 0 && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className="address-suggestions"
-        >
+        <div id={listboxId} role="listbox" className="address-suggestions">
           {suggestions.map((suggestion, suggestionIndex) => (
             <button
-              key={suggestion.id}
+              key={`${suggestion.id}-${suggestionIndex}`}
               id={`${listboxId}-option-${suggestionIndex}`}
               type="button"
               role="option"
               aria-selected={suggestionIndex === highlightedIndex}
               className={`address-suggestion${suggestionIndex === highlightedIndex ? " highlighted" : ""}`}
+              style={{ "--i": suggestionIndex } as CSSProperties}
               onMouseDown={(event) => handleMouseDown(event, suggestion)}
               onClick={() => selectSuggestion(suggestion)}
             >

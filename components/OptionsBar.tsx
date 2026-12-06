@@ -1,4 +1,18 @@
+import Segmented from "./Segmented";
 import type { AmenityValue, Goal } from "../lib/types";
+
+const PLACE_OPTIONS: ReadonlyArray<{ value: AmenityValue; label: string }> = [
+  { value: "cafe|restaurant", label: "Any" },
+  { value: "cafe", label: "Coffee" },
+  { value: "restaurant", label: "Eat" },
+  { value: "pub|bar", label: "Drink" },
+  { value: "library|community_centre", label: "Quiet" },
+];
+
+const GOAL_OPTIONS: ReadonlyArray<{ value: Goal; label: string }> = [
+  { value: "fair", label: "Fair" },
+  { value: "total", label: "Swift" },
+];
 
 type OptionsBarProps = {
   venueType: AmenityValue;
@@ -15,29 +29,18 @@ export default function OptionsBar({
 }: OptionsBarProps) {
   return (
     <div className="options">
-      <label className="field">
-        <span>Place type</span>
-        <select
-          value={venueType}
-          onChange={(event) => setVenueType(event.target.value as AmenityValue)}
-        >
-          <option value="cafe|restaurant">Cafés and restaurants</option>
-          <option value="cafe">Cafés</option>
-          <option value="restaurant">Restaurants</option>
-          <option value="pub|bar">Pubs and bars</option>
-          <option value="library|community_centre">Libraries and community centres</option>
-        </select>
-      </label>
-      <label className="field">
-        <span>Best means</span>
-        <select
-          value={goal}
-          onChange={(event) => changeGoal(event.target.value as Goal)}
-        >
-          <option value="fair">Nobody travels far</option>
-          <option value="total">Least travel overall</option>
-        </select>
-      </label>
+      <Segmented
+        label="Kind of place"
+        options={PLACE_OPTIONS}
+        value={venueType}
+        onChange={setVenueType}
+      />
+      <Segmented
+        label="Fair means nobody travels far. Swift means the least travel overall."
+        options={GOAL_OPTIONS}
+        value={goal}
+        onChange={changeGoal}
+      />
     </div>
   );
 }

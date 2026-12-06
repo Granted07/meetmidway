@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import AddressInput from "./AddressInput";
 import { COLORS, MAX_PEOPLE } from "../lib/constants";
 import type { PersonInput, Suggestion } from "../lib/types";
@@ -31,8 +32,14 @@ export default function PeopleForm({
         {people.map((person, index) => (
           <li
             key={index}
-            className="stop"
-            style={{ "--c": COLORS[index % COLORS.length] } as React.CSSProperties}
+            className={"stop" + (person.selected ? " locked" : "")}
+            style={
+              {
+                "--c": COLORS[index % COLORS.length],
+                "--cn": COLORS[(index + 1) % COLORS.length],
+                "--i": index,
+              } as CSSProperties
+            }
           >
             <span className="dot" aria-hidden="true" />
             <AddressInput
@@ -51,7 +58,9 @@ export default function PeopleForm({
                 aria-label={`Remove person ${index + 1}`}
                 onClick={() => removePerson(index)}
               >
-                ✕
+                <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                  <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
               </button>
             )}
           </li>
@@ -59,11 +68,12 @@ export default function PeopleForm({
       </ul>
       <button
         type="button"
-        className="link"
+        className="add"
         onClick={addPerson}
         disabled={people.length >= MAX_PEOPLE}
       >
-        Add person
+        <span className="add-plus" aria-hidden="true">+</span>
+        another
       </button>
     </>
   );
