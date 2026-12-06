@@ -1,5 +1,5 @@
 import { COLORS, LETTERS } from "../lib/constants";
-import { formatKm, formatMinutes } from "../lib/format";
+import { formatKm, formatMinutes, formatRating, formatCount } from "../lib/format";
 import type { LocatedPerson, ScoredVenue } from "../lib/types";
 
 type ResultCardProps = {
@@ -42,6 +42,13 @@ export default function ResultCard({
           )}
         </span>
       </span>
+      {venue.rating !== undefined && venue.ratingCount ? (
+        <span className="rating" title="Google Maps rating and number of reviews">
+          <span className="star" aria-hidden="true">★</span>
+          {formatRating(venue.rating)}
+          <span className="rating-count">({formatCount(venue.ratingCount)})</span>
+        </span>
+      ) : null}
       <span className="meta">
         Longest trip {formatMinutes(venue.longest)} min,{" "}
         {formatMinutes(venue.total)} min combined

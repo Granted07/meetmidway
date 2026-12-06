@@ -195,6 +195,10 @@ button:focus-visible { outline: 3px solid #2d5bff; outline-offset: 2px; }
 }
 .pin.venue { border-radius: 9px; font-size: 15px; }
 
+.rating { display: inline-flex; align-items: center; justify-self: start; gap: 5px; font-size: 0.9rem; font-weight: 700; }
+.rating .star { color: #e09a00; }
+.rating-count { color: var(--muted); font-weight: 400; }
+
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; grid-template-rows: auto 65vh; height: auto; }
   .panel { overflow: visible; border-right: 0; }

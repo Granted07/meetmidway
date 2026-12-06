@@ -8,3 +8,11 @@ export function formatKm(metres: number): string {
 export function formatMinutes(seconds: number): number {
   return Math.max(1, Math.round(seconds / 60));
 }
+
+export function formatRating(rating: number): string {
+  return rating.toFixed(1);
+}
+
+export function formatCount(count: number): string {
+  return count.toLocaleString("en-US");
+}

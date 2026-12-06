@@ -33,6 +33,8 @@ export type Venue = Point & {
   away: number;
   googlePlaceId?: string;
   googleMapsUri?: string;
+  rating?: number;
+  ratingCount?: number;
 };
 
 export type ScoredVenue = Omit<Venue, "away"> & {

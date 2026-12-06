@@ -50,7 +50,7 @@ export default function ResultsPanel({
         >
           Geoapify
         </a>{" "}
-        © OpenStreetMap contributors. Places may also be provided by{" "}
+        © OpenStreetMap contributors. Ratings, review counts and some places come from{" "}
         <a
           href="https://www.google.com/maps"
           target="_blank"

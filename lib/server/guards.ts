@@ -122,6 +122,37 @@ export class UtcDailyGeoapifyBudget implements GeoapifyBudget {
   }
 }
 
+export class UtcMonthlyBudget implements GeoapifyBudget {
+  private consumed = 0;
+  private utcMonth = this.currentUtcMonth();
+
+  constructor(private readonly cap: number) {}
+
+  private currentUtcMonth(): string {
+    return new Date().toISOString().slice(0, 7);
+  }
+
+  private resetIfNeeded(): void {
+    const month = this.currentUtcMonth();
+    if (month !== this.utcMonth) {
+      this.utcMonth = month;
+      this.consumed = 0;
+    }
+  }
+
+  tryConsume(amount = 1): boolean {
+    this.resetIfNeeded();
+    if (this.consumed + amount > this.cap) return false;
+    this.consumed += amount;
+    return true;
+  }
+
+  remaining(): number {
+    this.resetIfNeeded();
+    return Math.max(0, this.cap - this.consumed);
+  }
+}
+
 function parseDailyCap(): number {
   const configured = Number.parseInt(process.env.GEOAPIFY_DAILY_CAP ?? "2500", 10);
   return Number.isFinite(configured) && configured >= 0 ? configured : 2500;
@@ -142,13 +173,12 @@ export const routeCache = new MemoryLruCache<string, import("../types").RoadRout
 export const routeCoalescer = new MemoryRequestCoalescer();
 export const routeIpLimit = new MemorySlidingWindowLimit(60, 60 * 1000);
 
-function parseGoogleDailyCap(): number {
-  const configured = Number.parseInt(process.env.GOOGLE_PLACES_DAILY_CAP ?? "100", 10);
-  return Number.isFinite(configured) && configured >= 0 ? configured : 100;
+function parseGoogleMonthlyCap(): number {
+  const configured = Number.parseInt(process.env.GOOGLE_PLACES_MONTHLY_CAP ?? "800", 10);
+  return Number.isFinite(configured) && configured >= 0 ? configured : 800;
 }
 
-export const googlePlacesBudget = new UtcDailyGeoapifyBudget(parseGoogleDailyCap());
-export const googlePlacesIpLimit = new MemorySlidingWindowLimit(20, 60 * 1000);
+export const googlePlacesBudget = new UtcMonthlyBudget(parseGoogleMonthlyCap());export const googlePlacesIpLimit = new MemorySlidingWindowLimit(20, 60 * 1000);
 
 export type SuggestionResult = {
   suggestions: Suggestion[];
