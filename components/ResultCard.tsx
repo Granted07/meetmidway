@@ -1,12 +1,8 @@
-"use client";
-
-import { useRef } from "react";
-import type { KeyboardEvent, PointerEvent } from "react";
-import { AnimatePresence, motion, useMotionValue, useSpring } from "framer-motion";
-import CountUp from "./CountUp";
+import type { CSSProperties, PointerEvent } from "react";
+import AnimatedNumber from "./AnimatedNumber";
 import { COLORS, LETTERS } from "../lib/constants";
-import { formatKm, formatMinutes, formatRating, formatCount } from "../lib/format";
-import type { Goal, LocatedPerson, ScoredVenue } from "../lib/types";
+import { formatCount, formatKm, formatMinutes, formatRating } from "../lib/format";
+import type { LocatedPerson, ScoredVenue } from "../lib/types";
 
 type ResultCardProps = {
   venue: ScoredVenue;
@@ -14,8 +10,8 @@ type ResultCardProps = {
   active: boolean;
   people: LocatedPerson[];
   longestOverall: number;
-  goal: Goal;
   onSelect: () => void;
+  onHover: (index: number | null) => void;
 };
 
 export default function ResultCard({
@@ -24,157 +20,111 @@ export default function ResultCard({
   active,
   people,
   longestOverall,
-  goal,
   onSelect,
+  onHover,
 }: ResultCardProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  const rx = useMotionValue(0);
-  const ry = useMotionValue(0);
-  const tiltX = useSpring(rx, { stiffness: 220, damping: 20 });
-  const tiltY = useSpring(ry, { stiffness: 220, damping: 20 });
-
-  const handleMove = (event: PointerEvent<HTMLDivElement>): void => {
-    if (event.pointerType === "touch") return;
-    const el = ref.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
-    el.style.setProperty("--mx", `${x}px`);
-    el.style.setProperty("--my", `${y}px`);
-    ry.set((x / rect.width - 0.5) * 7);
-    rx.set(-(y / rect.height - 0.5) * 7);
+  const onMove = (event: PointerEvent<HTMLDivElement>): void => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty("--cx", `${event.clientX - rect.left}px`);
+    event.currentTarget.style.setProperty("--cy", `${event.clientY - rect.top}px`);
   };
 
-  const handleLeave = (): void => {
-    rx.set(0);
-    ry.set(0);
-  };
-
-  const handleKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onSelect();
-    }
-  };
-
-  const primary = goal === "total" ? venue.total : venue.longest;
-  const secondary = goal === "total" ? venue.longest : venue.total;
-  const primaryCap = goal === "total" ? "combined" : "longest";
-  const secondaryCap = goal === "total" ? "longest" : "combined";
-  const baseDelay = 0.25 + index * 0.1;
+  const hasRating = venue.rating !== undefined && !!venue.ratingCount;
 
   return (
-    <motion.div
-      ref={ref}
-      role="button"
-      tabIndex={0}
-      aria-pressed={active}
-      className="card"
-      data-active={active}
-      style={{ rotateX: tiltX, rotateY: tiltY, transformPerspective: 900 }}
-      onClick={onSelect}
-      onKeyDown={handleKey}
-      onPointerMove={handleMove}
-      onPointerLeave={handleLeave}
-      whileTap={{ scale: 0.985 }}
+    <div
+      className={"card" + (active ? " on" : "")}
+      onPointerMove={onMove}
+      onPointerEnter={() => onHover(index)}
+      onPointerLeave={() => onHover(null)}
     >
-      {active && (
-        <motion.span
-          layoutId="active-card"
-          className="card-outline"
-          transition={{ type: "spring", stiffness: 420, damping: 38 }}
-        />
-      )}
+      <button
+        type="button"
+        className="card-hit"
+        aria-pressed={active}
+        aria-label={`Show ${venue.name}`}
+        onClick={onSelect}
+        onFocus={() => onHover(index)}
+        onBlur={() => onHover(null)}
+      />
 
-      <span className="head">
-        <span className="badge">
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.span
-              key={LETTERS[index]}
-              initial={{ y: 12, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: -12, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 500, damping: 30 }}
-            >
-              {LETTERS[index]}
-            </motion.span>
-          </AnimatePresence>
-        </span>
-        <span className="name">
-          {venue.googleMapsUri ? (
-            <a
-              href={venue.googleMapsUri}
-              target="_blank"
-              rel="noopener noreferrer"
-              translate="no"
-              onClick={(event) => event.stopPropagation()}
-            >
-              {venue.name}
-            </a>
-          ) : (
-            venue.name
-          )}
-        </span>
-        {venue.rating !== undefined && venue.ratingCount ? (
-          <span className="rating" title="Google Maps rating and number of reviews">
-            <span className="star" aria-hidden="true">★</span>
-            {formatRating(venue.rating)}
-            <span className="rating-count">({formatCount(venue.ratingCount)})</span>
-          </span>
-        ) : null}
-      </span>
-
-      <span className="stats">
-        <span className="stat main">
-          <span className="stat-row">
-            <CountUp className="num" value={formatMinutes(primary)} delay={baseDelay} />
-            <span className="unit">min</span>
-          </span>
-          <span className="cap">{primaryCap}</span>
-        </span>
-        <span className="stat side">
-          <span className="stat-row">
-            <CountUp className="num" value={formatMinutes(secondary)} delay={baseDelay + 0.1} />
-            <span className="unit">min</span>
-          </span>
-          <span className="cap">{secondaryCap}</span>
-        </span>
-      </span>
-
-      <span className="bars">
-        {venue.times.map((time, personIndex) => {
-          const person = people[personIndex];
-          if (!person) return null;
-          const color = COLORS[person.colorIndex % COLORS.length];
-          return (
-            <span
-              key={personIndex}
-              className="bar-row"
-              style={{ "--c": color } as React.CSSProperties}
-            >
-              <span className="bar-dot" />
-              <span className="bar-track">
-                <motion.span
-                  className="bar"
-                  initial={{ width: "0%" }}
-                  animate={{ width: `${(time / longestOverall) * 100}%` }}
-                  transition={{
-                    type: "spring",
-                    stiffness: 90,
-                    damping: 20,
-                    delay: baseDelay + personIndex * 0.07,
-                  }}
-                />
+      <div className="card-body">
+        <div className="card-head">
+          <span className="badge">{LETTERS[index]}</span>
+          <span className="card-title">
+            <span className="name">{venue.name}</span>
+            {(hasRating || venue.googleMapsUri) && (
+              <span className="card-sub">
+                {hasRating && (
+                  <span className="rating" title="Google Maps rating and reviews">
+                    <svg className="star" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                      <path
+                        d="M6 .8l1.5 3.2 3.5.4-2.6 2.4.7 3.5L6 8.5 2.9 10.3l.7-3.5L1 4.4l3.5-.4z"
+                        fill="currentColor"
+                      />
+                    </svg>
+                    {formatRating(venue.rating as number)}
+                    <span className="rating-count">{formatCount(venue.ratingCount as number)}</span>
+                  </span>
+                )}
+                {venue.googleMapsUri && (
+                  <a
+                    className="card-out"
+                    href={venue.googleMapsUri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${venue.name} in Google Maps`}
+                  >
+                    <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                      <path d="M3 9l6-6M4 3h5v5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </a>
+                )}
               </span>
-              <span className="bar-min">
-                {formatMinutes(time)} min · {formatKm(venue.distances[personIndex] ?? 0)}
-              </span>
-            </span>
-          );
-        })}
-      </span>
-    </motion.div>
+            )}
+          </span>
+          <span className="peak" title="Longest trip">
+            <AnimatedNumber
+              value={formatMinutes(venue.longest)}
+              delay={index * 120 + 250}
+            />
+            <sup>′</sup>
+          </span>
+        </div>
+
+        <div className="rows">
+          {venue.times.map((time, personIndex) => {
+            const person = people[personIndex];
+            if (!person) return null;
+            return (
+              <div
+                key={personIndex}
+                className="row"
+                style={
+                  {
+                    "--c": COLORS[person.colorIndex % COLORS.length],
+                    "--w": Math.max(0.04, time / longestOverall),
+                    "--r": personIndex,
+                  } as CSSProperties
+                }
+              >
+                <span className="row-dot" />
+                <span className="row-bar">
+                  <span className="row-fill" />
+                </span>
+                <span className="row-val">
+                  <AnimatedNumber
+                    value={formatMinutes(time)}
+                    delay={index * 120 + personIndex * 70 + 250}
+                  />
+                  ′
+                  <span className="row-km">{formatKm(venue.distances[personIndex] ?? 0)}</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }

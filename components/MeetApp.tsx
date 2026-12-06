@@ -1,7 +1,7 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef } from "react";
+import { useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMeetingSearch } from "../hooks/useMeetingSearch";
 import { useRoadRoutes } from "../hooks/useRoadRoutes";
@@ -15,18 +15,10 @@ import ResultsPanel from "./ResultsPanel";
 
 export default function MeetApp() {
   const search = useMeetingSearch();
+  const [hovered, setHovered] = useState<number | null>(null);
   const activeVenue = search.ranked[search.active] ?? null;
   const roadRoutes = useRoadRoutes(search.result, activeVenue);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const resultsRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!search.result) return;
-    const id = window.setTimeout(() => {
-      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 450);
-    return () => window.clearTimeout(id);
-  }, [search.result]);
 
   const phase = search.busy ? "busy" : search.result ? "done" : "idle";
 
@@ -74,21 +66,40 @@ export default function MeetApp() {
               )}
             </AnimatePresence>
 
-            <div ref={resultsRef} className="results-anchor">
-            <AnimatePresence>
-              {search.result && (
-                <ResultsPanel
-                  key="results"
-                  ranked={search.ranked}
-                  people={search.result.people}
-                  active={search.active}
-                  goal={search.goal}
-                  setActive={search.setActive}
-                  routesPending={roadRoutes.pending}
-                />
-              )}
-            </AnimatePresence>
-            </div>
+            {search.busy && !search.result && (
+              <div className="skeletons" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </div>
+            )}
+
+            {search.result && (
+              <ResultsPanel
+                ranked={search.ranked}
+                people={search.result.people}
+                active={search.active}
+                setActive={search.setActive}
+                routesPending={roadRoutes.pending}
+                onHover={setHovered}
+              />
+            )}
+
+            <footer className="credits">
+              <span>©</span>
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+                OpenStreetMap
+              </a>
+              <a href="https://project-osrm.org/" target="_blank" rel="noopener noreferrer">
+                OSRM
+              </a>
+              <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
+                Geoapify
+              </a>
+              <a href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" translate="no">
+                Google Maps
+              </a>
+            </footer>
           </section>
         </div>
 
@@ -96,9 +107,10 @@ export default function MeetApp() {
           result={search.result}
           ranked={search.ranked}
           active={search.active}
+          hovered={hovered}
+          busy={search.busy}
           setActive={search.setActive}
           routes={roadRoutes.routes}
-          pending={roadRoutes.pending}
         />
       </main>
     </MotionConfig>
