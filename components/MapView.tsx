@@ -7,9 +7,15 @@ type MapViewProps = {
   active: number;
   setActive: (index: number) => void;
   routes: Array<RoadRoute | null>;
+  pending?: boolean;
 };
 
-export default function MapView(props: MapViewProps) {
+export default function MapView({ pending = false, ...props }: MapViewProps) {
   const { mapEl } = useLeafletMap(props);
-  return <div ref={mapEl} className="map" />;
+  return (
+    <div className="map-shell">
+      {pending && <div className="map-loader" aria-hidden="true" />}
+      <div ref={mapEl} className="map" />
+    </div>
+  );
 }

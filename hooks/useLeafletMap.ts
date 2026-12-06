@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
+import gsap from "gsap";
 import { COLORS, LETTERS } from "../lib/constants";
 import type { RoadRoute, SearchResult, ScoredVenue } from "../lib/types";
 
@@ -13,6 +14,12 @@ type UseLeafletMapOptions = {
   routes: Array<RoadRoute | null>;
 };
 
+type DrawnLine = { sig: string; layers: Leaflet.Layer[] };
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export function useLeafletMap({
   result,
   ranked,
@@ -22,9 +29,19 @@ export function useLeafletMap({
 }: UseLeafletMapOptions) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
-  const layerRef = useRef<Leaflet.LayerGroup | null>(null);
   const leafletRef = useRef<typeof Leaflet | null>(null);
+  const peopleLayer = useRef<Leaflet.LayerGroup | null>(null);
+  const venueLayer = useRef<Leaflet.LayerGroup | null>(null);
+  const routeLayer = useRef<Leaflet.LayerGroup | null>(null);
+  const venueMarkers = useRef<Leaflet.Marker[]>([]);
+  const lines = useRef<Array<DrawnLine | undefined>>([]);
+  const scene = useRef("");
+  const fitted = useRef<SearchResult | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const [ready, setReady] = useState(false);
 
+  // Map setup
   useEffect(() => {
     let cancelled = false;
 
@@ -32,15 +49,25 @@ export function useLeafletMap({
       if (cancelled || mapRef.current || !mapEl.current) return;
       const leaflet = module.default;
       leafletRef.current = leaflet;
-      const map = leaflet.map(mapEl.current).setView([20, 0], 2);
+
+      const map = leaflet
+        .map(mapEl.current, { zoomControl: false, zoomSnap: 0.25, worldCopyJump: true })
+        .setView([20, 0], 2);
+      map.attributionControl.setPrefix(false);
+      leaflet.control.zoom({ position: "bottomright" }).addTo(map);
+
       leaflet
         .tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           maxZoom: 19,
           attribution: "&copy; OpenStreetMap contributors",
         })
         .addTo(map);
-      layerRef.current = leaflet.layerGroup().addTo(map);
+
+      routeLayer.current = leaflet.layerGroup().addTo(map);
+      peopleLayer.current = leaflet.layerGroup().addTo(map);
+      venueLayer.current = leaflet.layerGroup().addTo(map);
       mapRef.current = map;
+      setReady(true);
     });
 
     return () => {
@@ -48,102 +75,220 @@ export function useLeafletMap({
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
-        layerRef.current = null;
+        routeLayer.current = null;
+        peopleLayer.current = null;
+        venueLayer.current = null;
         leafletRef.current = null;
+        venueMarkers.current = [];
+        lines.current = [];
+        scene.current = "";
+        fitted.current = null;
       }
+      setReady(false);
     };
   }, []);
 
+  // People and venue markers: rebuilt only when results or ranking change
   useEffect(() => {
     const leaflet = leafletRef.current;
-    const layer = layerRef.current;
-    if (!leaflet || !layer || !result) return;
+    const people = peopleLayer.current;
+    const venues = venueLayer.current;
+    if (!ready || !leaflet || !people || !venues) return;
 
-    layer.clearLayers();
+    people.clearLayers();
+    venues.clearLayers();
+    venueMarkers.current = [];
+    if (!result) return;
 
-    const pin = (className: string, color: string, label: string, size: number) =>
-      leaflet.divIcon({
-        className: "",
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2],
-        html: `<div class="pin ${className}" style="background:${color};width:${size}px;height:${size}px">${label}</div>`,
-      });
-
-    const tooltip = (text: string): HTMLSpanElement => {
+    const tip = (text: string): HTMLSpanElement => {
       const element = document.createElement("span");
       element.textContent = text;
       return element;
     };
 
-    const target = ranked[active];
-    if (target) {
-      result.people.forEach((person, personIndex) => {
-        const roadRoute = routes[personIndex];
-        if (roadRoute) {
-          leaflet
-            .polyline(roadRoute.coordinates, {
-              color: COLORS[person.colorIndex % COLORS.length],
-              weight: 5,
-              opacity: 0.9,
-            })
-            .addTo(layer);
-        } else {
-          leaflet
-            .polyline(
-              [[person.lat, person.lon], [target.lat, target.lon]],
-              {
-                color: COLORS[person.colorIndex % COLORS.length],
-                weight: 4,
-                opacity: 0.6,
-                dashArray: "6 8",
-              }
-            )
-            .addTo(layer);
-        }
-      });
-    }
-
-    result.people.forEach((person) => {
+    result.people.forEach((person, index) => {
+      const color = COLORS[person.colorIndex % COLORS.length];
       leaflet
         .marker([person.lat, person.lon], {
-          icon: pin(
-            "person",
-            COLORS[person.colorIndex % COLORS.length],
-            String(person.colorIndex + 1),
-            28
-          ),
+          icon: leaflet.divIcon({
+            className: "",
+            iconSize: [34, 34],
+            iconAnchor: [17, 17],
+            html: `<div class="pin-wrap" style="--d:${index * 90}ms"><div class="pin person" style="--c:${color}">${person.colorIndex + 1}</div></div>`,
+          }),
         })
-        .bindTooltip(tooltip(person.label.split(",").slice(0, 2).join(",")))
-        .addTo(layer);
+        .bindTooltip(tip(person.label.split(",").slice(0, 2).join(",")), {
+          className: "tip",
+          direction: "top",
+          offset: [0, -14],
+        })
+        .addTo(people);
     });
 
     ranked.forEach((venue, index) => {
-      leaflet
+      const isActive = index === activeRef.current;
+      const marker = leaflet
         .marker([venue.lat, venue.lon], {
-          icon: pin(
-            "venue",
-            "#161B33",
-            LETTERS[index],
-            index === active ? 38 : 30
-          ),
-          zIndexOffset: index === active ? 1000 : 0,
+          icon: leaflet.divIcon({
+            className: "",
+            iconSize: [48, 48],
+            iconAnchor: [24, 24],
+            html: `<div class="pin-wrap" style="--d:${350 + index * 140}ms"><div class="pin venue${isActive ? " active" : ""}">${LETTERS[index]}</div></div>`,
+          }),
+          zIndexOffset: isActive ? 1000 : 0,
         })
-        .bindTooltip(tooltip(venue.name))
+        .bindTooltip(tip(venue.name), { className: "tip", direction: "top", offset: [0, -18] })
         .on("click", () => setActive(index))
-        .addTo(layer);
+        .addTo(venues);
+      venueMarkers.current.push(marker);
     });
-  }, [result, ranked, active, setActive, routes]);
+  }, [ready, result, ranked, setActive]);
 
+  // Active venue highlight: toggles a class so CSS can transition it
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !result) return;
+    venueMarkers.current.forEach((marker, index) => {
+      marker.getElement()?.querySelector(".pin")?.classList.toggle("active", index === active);
+      marker.setZIndexOffset(index === active ? 1000 : 0);
+    });
+  }, [ready, ranked, active, result]);
 
-    const points: Array<[number, number]> = [
-      ...result.people.map((person): [number, number] => [person.lat, person.lon]),
-      ...ranked.map((venue): [number, number] => [venue.lat, venue.lon]),
-    ];
-    map.fitBounds(points, { padding: [50, 50], maxZoom: 16 });
-  }, [result]);
+  // Routes: each person's line is drawn once, then left alone
+  useEffect(() => {
+    const leaflet = leafletRef.current;
+    const layer = routeLayer.current;
+    if (!ready || !leaflet || !layer) return;
+
+    const target = ranked[active];
+    if (!result || !target) {
+      layer.clearLayers();
+      lines.current = [];
+      scene.current = "";
+      return;
+    }
+
+    const sceneKey = [
+      active,
+      target.lat,
+      target.lon,
+      result.people.map((person) => `${person.lat},${person.lon}`).join("|"),
+    ].join(":");
+    if (scene.current !== sceneKey) {
+      layer.clearLayers();
+      lines.current = [];
+      scene.current = sceneKey;
+    }
+
+    const reduce = prefersReducedMotion();
+
+    result.people.forEach((person, personIndex) => {
+      const roadRoute = routes[personIndex];
+      const sig = roadRoute
+        ? `road:${roadRoute.distanceM}:${roadRoute.coordinates.length}`
+        : "dashed";
+      const existing = lines.current[personIndex];
+      if (existing && existing.sig === sig) return;
+      existing?.layers.forEach((item) => layer.removeLayer(item));
+
+      const color = COLORS[person.colorIndex % COLORS.length];
+      const created: Leaflet.Layer[] = [];
+
+      if (roadRoute) {
+        const glow = leaflet
+          .polyline(roadRoute.coordinates, {
+            color,
+            weight: 14,
+            opacity: 0.16,
+            interactive: false,
+            className: "route-glow",
+          })
+          .addTo(layer);
+        const line = leaflet
+          .polyline(roadRoute.coordinates, {
+            color,
+            weight: 4,
+            opacity: 0.95,
+            interactive: false,
+            className: "route-line",
+          })
+          .addTo(layer);
+        created.push(glow, line);
+
+        const path = line.getElement() as SVGPathElement | undefined;
+        if (path && !reduce) {
+          path.setAttribute("pathLength", "1");
+          path.style.strokeDasharray = "1";
+          gsap.fromTo(
+            path,
+            { strokeDashoffset: 1 },
+            {
+              strokeDashoffset: 0,
+              duration: 1.3,
+              delay: personIndex * 0.08,
+              ease: "power2.inOut",
+              onComplete: () => {
+                path.style.strokeDasharray = "";
+                path.style.strokeDashoffset = "";
+              },
+            }
+          );
+        }
+      } else {
+        const dashed = leaflet
+          .polyline(
+            [
+              [person.lat, person.lon],
+              [target.lat, target.lon],
+            ],
+            {
+              color,
+              weight: 3,
+              opacity: 0.55,
+              dashArray: "6 8",
+              interactive: false,
+              className: "route-pending",
+            }
+          )
+          .addTo(layer);
+        created.push(dashed);
+      }
+
+      lines.current[personIndex] = { sig, layers: created };
+    });
+  }, [ready, result, ranked, active, routes]);
+
+  // Camera: fly out to everyone on a new result, then focus on the chosen venue
+  useEffect(() => {
+    const leaflet = leafletRef.current;
+    const map = mapRef.current;
+    if (!ready || !leaflet || !map || !result) return;
+
+    const peoplePoints = result.people.map((person): [number, number] => [person.lat, person.lon]);
+    const duration = prefersReducedMotion() ? 0 : undefined;
+
+    if (fitted.current !== result) {
+      fitted.current = result;
+      const all: Array<[number, number]> = [
+        ...peoplePoints,
+        ...ranked.map((venue): [number, number] => [venue.lat, venue.lon]),
+      ];
+      map.flyToBounds(all, {
+        padding: [60, 60],
+        maxZoom: 16,
+        duration: duration ?? 1.8,
+        animate: duration !== 0,
+      });
+      return;
+    }
+
+    const target = ranked[active];
+    if (!target) return;
+    map.flyToBounds([...peoplePoints, [target.lat, target.lon]], {
+      padding: [80, 80],
+      maxZoom: 16,
+      duration: duration ?? 0.9,
+      animate: duration !== 0,
+    });
+  }, [ready, result, ranked, active]);
 
   return { mapEl };
 }
