@@ -3,6 +3,7 @@ import { distanceMeters } from "../geo/geometry";
 import { ExternalApiError } from "../server/errors";
 import { fetchJsonWithTimeout, type UpstreamHttpError } from "../server/fetch";
 import { logger } from "../server/logger";
+import { geoapifyBudget } from "../server/guards";
 
 const RADII = [1500, 4000, 10000] as const;
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -69,6 +70,14 @@ export async function fetchVenues(seed: Point, amenities: AmenityValue): Promise
   const cached = getCachedVenue(cacheKey);
   if (cached) return cached;
 
+  if (!geoapifyBudget.tryConsume(1)) {
+    throw new ExternalApiError(
+      "Geoapify daily limit reached. Try again later.",
+      "Geoapify",
+      429
+    );
+  }
+
   const categories = CATEGORY_MAP[amenities];
 
   for (const radius of RADII) {
@@ -76,7 +85,7 @@ export async function fetchVenues(seed: Point, amenities: AmenityValue): Promise
     url.searchParams.set("categories", categories);
     url.searchParams.set("filter", `circle:${seed.lon},${seed.lat},${radius}`);
     url.searchParams.set("bias", `proximity:${seed.lon},${seed.lat}`);
-    url.searchParams.set("limit", "20");
+    url.searchParams.set("limit", "30");
     url.searchParams.set("apiKey", apiKey);
 
     let data: unknown;
@@ -159,13 +168,13 @@ export async function fetchVenues(seed: Point, amenities: AmenityValue): Promise
       .sort((a, b) => a.away - b.away);
 
     if (venues.length >= 6) {
-      const nearest = venues.slice(0, 12);
+      const nearest = venues.slice(0, 20);
       cacheVenues(cacheKey, nearest);
       return nearest;
     }
 
     if (radius === 10000) {
-      const nearest = venues.slice(0, 12);
+      const nearest = venues.slice(0, 20);
       cacheVenues(cacheKey, nearest);
       return nearest;
     }

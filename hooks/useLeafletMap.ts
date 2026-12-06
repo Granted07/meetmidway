@@ -3,13 +3,14 @@
 import { useEffect, useRef } from "react";
 import type * as Leaflet from "leaflet";
 import { COLORS, LETTERS } from "../lib/constants";
-import type { SearchResult, ScoredVenue } from "../lib/types";
+import type { RoadRoute, SearchResult, ScoredVenue } from "../lib/types";
 
 type UseLeafletMapOptions = {
   result: SearchResult | null;
   ranked: ScoredVenue[];
   active: number;
   setActive: (index: number) => void;
+  routes: Array<RoadRoute | null>;
 };
 
 export function useLeafletMap({
@@ -17,6 +18,7 @@ export function useLeafletMap({
   ranked,
   active,
   setActive,
+  routes,
 }: UseLeafletMapOptions) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
@@ -75,17 +77,29 @@ export function useLeafletMap({
 
     const target = ranked[active];
     if (target) {
-      result.people.forEach((person) => {
-        leaflet
-          .polyline(
-            [[person.lat, person.lon], [target.lat, target.lon]],
-            {
+      result.people.forEach((person, personIndex) => {
+        const roadRoute = routes[personIndex];
+        if (roadRoute) {
+          leaflet
+            .polyline(roadRoute.coordinates, {
               color: COLORS[person.colorIndex % COLORS.length],
-              weight: 4,
-              opacity: 0.85,
-            }
-          )
-          .addTo(layer);
+              weight: 5,
+              opacity: 0.9,
+            })
+            .addTo(layer);
+        } else {
+          leaflet
+            .polyline(
+              [[person.lat, person.lon], [target.lat, target.lon]],
+              {
+                color: COLORS[person.colorIndex % COLORS.length],
+                weight: 4,
+                opacity: 0.6,
+                dashArray: "6 8",
+              }
+            )
+            .addTo(layer);
+        }
       });
     }
 
@@ -118,7 +132,7 @@ export function useLeafletMap({
         .on("click", () => setActive(index))
         .addTo(layer);
     });
-  }, [result, ranked, active, setActive]);
+  }, [result, ranked, active, setActive, routes]);
 
   useEffect(() => {
     const map = mapRef.current;

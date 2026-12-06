@@ -1,10 +1,11 @@
-import type { KeyboardEvent } from "react";
+import AddressInput from "./AddressInput";
 import { COLORS, MAX_PEOPLE } from "../lib/constants";
+import type { PersonInput, Suggestion } from "../lib/types";
 
 type PeopleFormProps = {
-  people: string[];
-  busy: boolean;
+  people: PersonInput[];
   setPerson: (index: number, value: string) => void;
+  selectSuggestion: (index: number, suggestion: Suggestion) => void;
   addPerson: () => void;
   removePerson: (index: number) => void;
   findSpot: () => Promise<void>;
@@ -12,32 +13,36 @@ type PeopleFormProps = {
 
 export default function PeopleForm({
   people,
-  busy,
   setPerson,
+  selectSuggestion,
   addPerson,
   removePerson,
   findSpot,
 }: PeopleFormProps) {
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === "Enter") void findSpot();
-  };
+  const firstSelected = people[0]?.selected;
+
+  const bias = firstSelected
+    ? { lat: firstSelected.lat, lon: firstSelected.lon }
+    : null;
 
   return (
     <>
       <ul className="stops">
-        {people.map((value, index) => (
+        {people.map((person, index) => (
           <li
             key={index}
             className="stop"
             style={{ "--c": COLORS[index % COLORS.length] } as React.CSSProperties}
           >
             <span className="dot" aria-hidden="true" />
-            <input
-              aria-label={`Person ${index + 1} location`}
-              placeholder={index === 0 ? "Your address or area" : "Their address or area"}
-              value={value}
-              onChange={(event) => setPerson(index, event.target.value)}
-              onKeyDown={onKeyDown}
+            <AddressInput
+              index={index}
+              value={person.text}
+              selectedLabel={person.selected?.label ?? null}
+              bias={index === 0 ? null : bias}
+              onChange={(value) => setPerson(index, value)}
+              onSelect={(suggestion) => selectSuggestion(index, suggestion)}
+              onEnterWithoutSelection={() => void findSpot()}
             />
             {people.length > 2 && (
               <button

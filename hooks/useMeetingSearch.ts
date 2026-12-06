@@ -7,8 +7,10 @@ import type {
   AmenityValue,
   Goal,
   LocatedPerson,
+  PersonInput,
   ScoredVenue,
   SearchResult,
+  Suggestion,
 } from "../lib/types";
 
 type MeetingApiResponse = {
@@ -25,7 +27,10 @@ type MeetingApiError = {
 };
 
 export function useMeetingSearch() {
-  const [people, setPeople] = useState<string[]>(["", ""]);
+  const [people, setPeople] = useState<PersonInput[]>([
+    { text: "", selected: null },
+    { text: "", selected: null },
+  ]);
   const [venueType, setVenueType] = useState<AmenityValue>("cafe|restaurant");
   const [goal, setGoal] = useState<Goal>("fair");
   const [busy, setBusy] = useState(false);
@@ -40,21 +45,62 @@ export function useMeetingSearch() {
   );
 
   const setPerson = (index: number, value: string): void =>
-    setPeople((list) => list.map((person, personIndex) =>
-      personIndex === index ? value : person
-    ));
+    setPeople((list) =>
+      list.map((person, personIndex) =>
+        personIndex === index
+          ? { text: value, selected: null }
+          : person
+      )
+    );
 
   const addPerson = (): void => {
-    setPeople((list) => (list.length < MAX_PEOPLE ? [...list, ""] : list));
+    setPeople((list) => (list.length < MAX_PEOPLE ? [...list, { text: "", selected: null }] : list));
   };
 
   const removePerson = (index: number): void =>
     setPeople((list) => list.filter((_, personIndex) => personIndex !== index));
 
+  const selectSuggestion = (index: number, suggestion: Suggestion): void => {
+    setPeople((list) =>
+      list.map((person, personIndex) =>
+        personIndex === index
+          ? {
+              text: suggestion.label,
+              selected: {
+                lat: suggestion.lat,
+                lon: suggestion.lon,
+                label: suggestion.label,
+              },
+            }
+          : person
+      )
+    );
+  };
+
   async function findSpot(): Promise<void> {
     if (busy) return;
 
-    const rows = people.map((query) => query.trim()).filter(Boolean);
+    const rows = people
+      .map((person):
+        | { query: string }
+        | { query: string; lat: number; lon: number; label: string }
+        | null => {
+        const query = person.text.trim();
+        if (!query) return null;
+        if (person.selected) {
+          return {
+            query,
+            lat: person.selected.lat,
+            lon: person.selected.lon,
+            label: person.selected.label,
+          };
+        }
+        return { query };
+      })
+      .filter((row): row is
+        | { query: string }
+        | { query: string; lat: number; lon: number; label: string } => row !== null);
+
     if (rows.length < 2) {
       setError("Add at least two locations.");
       return;
@@ -115,5 +161,6 @@ export function useMeetingSearch() {
     changeGoal,
     setActive,
     findSpot,
+    selectSuggestion,
   };
 }

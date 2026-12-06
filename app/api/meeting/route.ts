@@ -39,11 +39,36 @@ export async function POST(request: NextRequest) {
     }
 
     const people = body.people
-      .map((query, colorIndex) => ({
-        query: typeof query === "string" ? query.trim() : "",
-        colorIndex,
-      }))
-      .filter((row) => row.query)
+      .map((row, colorIndex) => {
+        if (typeof row === "string") {
+          const query = row.trim();
+          return query ? { query, colorIndex, selected: null } : null;
+        }
+
+        if (!row || typeof row !== "object") return null;
+        const value = row as Record<string, unknown>;
+        const query = typeof value.query === "string" ? value.query.trim() : "";
+        if (!query) return null;
+
+        const lat = typeof value.lat === "number" ? value.lat : null;
+        const lon = typeof value.lon === "number" ? value.lon : null;
+        const label = typeof value.label === "string" && value.label.trim()
+          ? value.label.trim().slice(0, 200)
+          : query.slice(0, 200);
+
+        const selected = lat !== null && lon !== null &&
+          Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
+          Number.isFinite(lon) && lon >= -180 && lon <= 180
+          ? { lat, lon, label }
+          : null;
+
+        return { query, colorIndex, selected };
+      })
+      .filter((row): row is {
+        query: string;
+        colorIndex: number;
+        selected: { lat: number; lon: number; label: string } | null;
+      } => row !== null)
       .slice(0, 8);
 
     if (people.length < 2) {
@@ -67,19 +92,39 @@ export async function POST(request: NextRequest) {
 
     const located: LocatedPerson[] = [];
     for (let index = 0; index < people.length; index++) {
+      const person = people[index];
+
+      if (person.selected) {
+        logger.info("geocoding_skipped_selected_address", {
+          requestId,
+          index: index + 1,
+          personCount: people.length,
+        });
+        located.push({
+          lat: person.selected.lat,
+          lon: person.selected.lon,
+          label: person.selected.label,
+          colorIndex: person.colorIndex,
+        });
+        continue;
+      }
+
       logger.info("geocoding_started", {
         requestId,
         index: index + 1,
         personCount: people.length,
       });
-      const place = await geocode(people[index].query);
-      located.push({ ...place, colorIndex: people[index].colorIndex });
+      const place = await geocode(person.query);
+      located.push({ ...place, colorIndex: person.colorIndex });
 
       if (index < people.length - 1) await sleep(1100);
     }
 
     const seed = geometricMedian(located);
-    const venues = await fetchVenues(seed, body.venueType as AmenityValue);
+    const venues = (await fetchVenues(seed, body.venueType as AmenityValue)).slice(
+      0,
+      Math.max(0, 100 - located.length)
+    );
     if (!venues.length) {
       throw new AppError(
         "No places found near the middle. Try a different place type.",
@@ -88,8 +133,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const durations = await travelTimes(located, venues);
-    const scored = scoreVenues(venues, durations);
+    const travel = await travelTimes(located, venues);
+    const scored = scoreVenues(venues, travel.durations, travel.distances);
     if (!scored.length) {
       throw new AppError(
         "None of the places nearby could be reached by road.",

@@ -6,6 +6,7 @@ type ResultsPanelProps = {
   people: LocatedPerson[];
   active: number;
   setActive: (index: number) => void;
+  routesPending: boolean;
 };
 
 export default function ResultsPanel({
@@ -13,6 +14,7 @@ export default function ResultsPanel({
   people,
   active,
   setActive,
+  routesPending,
 }: ResultsPanelProps) {
   if (ranked.length === 0) return null;
 
@@ -38,14 +40,20 @@ export default function ResultsPanel({
         ))}
       </ol>
       <p className="note">
-        Travel times are by car, using OpenStreetMap data. Lines on the map are straight lines, not routes.{" "}
+        Times and distances are by road (car) using OpenStreetMap data via OSRM.
+        Solid lines are road routes; dashed lines are straight-line placeholders
+        while routes load or are unavailable. Places and address search by{" "}
         <a
           href="https://www.geoapify.com/"
           target="_blank"
           rel="noopener noreferrer"
         >
-          Places by Geoapify
-        </a>
+          Geoapify
+        </a>{" "}
+        © OpenStreetMap contributors
+        {routesPending && (
+          <span className="route-loading"> Loading road routes</span>
+        )}
       </p>
     </>
   );

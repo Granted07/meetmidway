@@ -2,6 +2,7 @@
 
 import "leaflet/dist/leaflet.css";
 import { useMeetingSearch } from "../hooks/useMeetingSearch";
+import { useRoadRoutes } from "../hooks/useRoadRoutes";
 import MapView from "./MapView";
 import OptionsBar from "./OptionsBar";
 import PeopleForm from "./PeopleForm";
@@ -9,6 +10,8 @@ import ResultsPanel from "./ResultsPanel";
 
 export default function MeetApp() {
   const search = useMeetingSearch();
+  const activeVenue = search.ranked[search.active] ?? null;
+  const roadRoutes = useRoadRoutes(search.result, activeVenue);
 
   return (
     <main className="app">
@@ -20,8 +23,8 @@ export default function MeetApp() {
 
         <PeopleForm
           people={search.people}
-          busy={search.busy}
           setPerson={search.setPerson}
+          selectSuggestion={search.selectSuggestion}
           addPerson={search.addPerson}
           removePerson={search.removePerson}
           findSpot={search.findSpot}
@@ -55,6 +58,7 @@ export default function MeetApp() {
             people={search.result.people}
             active={search.active}
             setActive={search.setActive}
+            routesPending={roadRoutes.pending}
           />
         )}
       </section>
@@ -64,6 +68,7 @@ export default function MeetApp() {
         ranked={search.ranked}
         active={search.active}
         setActive={search.setActive}
+        routes={roadRoutes.routes}
       />
     </main>
   );

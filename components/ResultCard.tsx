@@ -1,5 +1,5 @@
 import { COLORS, LETTERS } from "../lib/constants";
-import { formatMinutes } from "../lib/format";
+import { formatKm, formatMinutes } from "../lib/format";
 import type { LocatedPerson, ScoredVenue } from "../lib/types";
 
 type ResultCardProps = {
@@ -30,7 +30,8 @@ export default function ResultCard({
         <span className="name">{venue.name}</span>
       </span>
       <span className="meta">
-        Longest trip {formatMinutes(venue.longest)} min, {formatMinutes(venue.total)} min combined
+        Longest trip {formatMinutes(venue.longest)} min,{" "}
+        {formatMinutes(venue.total)} min combined
       </span>
       <span>
         {venue.times.map((time, personIndex) => {
@@ -47,7 +48,10 @@ export default function ResultCard({
                   background: color,
                 }}
               />
-              <span className="bar-min">{formatMinutes(time)} min</span>
+              <span className="bar-min">
+                {formatMinutes(time)} min ·{" "}
+                {formatKm(venue.distances[personIndex] ?? 0)}
+              </span>
             </span>
           );
         })}

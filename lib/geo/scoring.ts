@@ -1,17 +1,26 @@
 import type { Goal, ScoredVenue, Venue } from "../types";
 
-export function scoreVenues(venues: Venue[], durations: Array<Array<number | null>>): ScoredVenue[] {
+export function scoreVenues(
+  venues: Venue[],
+  durations: Array<Array<number | null>>,
+  distances: Array<Array<number | null>>
+): ScoredVenue[] {
   return venues
     .map((venue, venueIndex) => {
       const times = durations.map((row) => row[venueIndex]);
-      if (times.some((time) => time == null)) return null;
+      const venueDistances = distances.map((row) => row[venueIndex]);
+      if (times.some((time) => time == null) || venueDistances.some((distance) => distance == null)) {
+        return null;
+      }
 
       const validTimes = times as number[];
+      const validDistances = venueDistances as number[];
       return {
         name: venue.name,
         lat: venue.lat,
         lon: venue.lon,
         times: validTimes,
+        distances: validDistances,
         total: validTimes.reduce((sum, time) => sum + time, 0),
         longest: Math.max(...validTimes),
       } satisfies ScoredVenue;

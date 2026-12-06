@@ -1,3 +1,23 @@
+export type Suggestion = {
+  id: string;
+  primary: string;
+  secondary: string;
+  label: string;
+  lat: number;
+  lon: number;
+};
+
+export type AddressSelection = {
+  lat: number;
+  lon: number;
+  label: string;
+};
+
+export type PersonInput = {
+  text: string;
+  selected: AddressSelection | null;
+};
+
 export type Point = {
   lat: number;
   lon: number;
@@ -15,6 +35,7 @@ export type Venue = Point & {
 
 export type ScoredVenue = Omit<Venue, "away"> & {
   times: number[];
+  distances: number[];
   total: number;
   longest: number;
 };
@@ -32,3 +53,9 @@ export type AmenityValue =
   | "restaurant"
   | "pub|bar"
   | "library|community_centre";
+
+export type RoadRoute = {
+  coordinates: Array<[number, number]>;
+  durationSec: number;
+  distanceM: number;
+};
