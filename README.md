@@ -1,24 +1,21 @@
-<div align="center">
+ <div align="center">
 
 # 📍 Meet in the Middle
 
 ### Stop arguing about where to meet. Let the map decide.
 
-Drop in where everyone is starting from, and get the **3 best places** to meet,<br>
+Drop in where everyone is starting from, and get the **3 best places** to meet,  
 ranked by how fair the trip is for everyone.
 
-![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-blue?logo=typescript&logoColor=white)
-![Leaflet](https://img.shields.io/badge/Map-Leaflet-199900?logo=leaflet&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs) ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-blue?logo=typescript&logoColor=white) ![Leaflet](https://img.shields.io/badge/Map-Leaflet-199900?logo=leaflet&logoColor=white)
 
 </div>
 
-<!-- 📸 Add a screenshot or GIF here:
-<p align="center"><img src="docs/demo.gif" width="800" alt="Meet in the Middle demo" /></p>
--->
+![image](https://imgh.in/host/cuc9a4)
+![image](https://imgh.in/host/m73erl)
 
 ---
+
 
 ## ✨ How it works
 
