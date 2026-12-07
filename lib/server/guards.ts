@@ -184,3 +184,16 @@ export type SuggestionResult = {
   suggestions: Suggestion[];
   source: "geoapify" | "photon";
 };
+
+function parseTextSearchMonthlyCap(): number {
+  const configured = Number.parseInt(process.env.GOOGLE_TEXT_SEARCH_MONTHLY_CAP ?? "800", 10);
+  return Number.isFinite(configured) && configured >= 0 ? configured : 800;
+}
+
+// Custom search (Text Search Enterprise) has its own free cap, separate from nearby search.
+export const googleTextSearchBudget = new UtcMonthlyBudget(parseTextSearchMonthlyCap());
+export const googleTextSearchIpLimit = new MemorySlidingWindowLimit(5, 60 * 1000);
+export const googleTextCache = new MemoryLruCache<string, import("../types").Venue[]>(
+  10 * 60 * 1000,
+  100
+);

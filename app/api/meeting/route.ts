@@ -9,13 +9,7 @@ import { AppError, ExternalApiError, errorResponse } from "../../../lib/server/e
 import { logger } from "../../../lib/server/logger";
 import type { AmenityValue, Goal, LocatedPerson } from "../../../lib/types";
 
-const AMENITIES: AmenityValue[] = [
-  "cafe|restaurant",
-  "cafe",
-  "restaurant",
-  "pub|bar",
-  "library|community_centre",
-];
+const AMENITIES: AmenityValue[] = ["cafe", "restaurant", "park", "pub", "club"];
 
 export async function POST(request: NextRequest) {
   const requestId = request.headers.get("x-request-id") || randomUUID();
@@ -26,6 +20,7 @@ export async function POST(request: NextRequest) {
       people?: unknown;
       venueType?: unknown;
       goal?: unknown;
+      customQuery?: unknown;
     };
 
     try {
@@ -75,9 +70,19 @@ export async function POST(request: NextRequest) {
       throw new AppError("Add at least two locations.", "VALIDATION_ERROR", 400);
     }
 
-    if (!AMENITIES.includes(body.venueType as AmenityValue)) {
+        const customQuery =
+      typeof body.customQuery === "string" ? body.customQuery.trim().replace(/\s+/g, " ") : "";
+    if (customQuery && (customQuery.length < 2 || customQuery.length > 80)) {
+      throw new AppError("Custom search must be 2 to 80 characters.", "VALIDATION_ERROR", 400);
+    }
+
+    // A filled custom search replaces the place type, so the type is only checked without one.
+    if (!customQuery && !AMENITIES.includes(body.venueType as AmenityValue)) {
       throw new AppError("Invalid place type.", "VALIDATION_ERROR", 400);
     }
+    const venueType: AmenityValue = AMENITIES.includes(body.venueType as AmenityValue)
+      ? (body.venueType as AmenityValue)
+      : "cafe";
 
     if (body.goal !== "fair" && body.goal !== "total") {
       throw new AppError("Invalid ranking goal.", "VALIDATION_ERROR", 400);
@@ -86,7 +91,7 @@ export async function POST(request: NextRequest) {
     logger.info("meeting_search_started", {
       requestId,
       personCount: people.length,
-      venueType: body.venueType,
+      venueType: customQuery ? "custom" : venueType,
       goal: body.goal,
     });
 
@@ -123,13 +128,14 @@ export async function POST(request: NextRequest) {
     const seed = geometricMedian(located);
     const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
     const visitorIp = forwardedIp || "local";
-    const venues = (await fetchVenues(seed, body.venueType as AmenityValue, visitorIp)).slice(
-      0,
-      Math.max(0, 100 - located.length)
-    );
+    const venues = (
+      await fetchVenues(seed, venueType, visitorIp, customQuery)
+    ).slice(0, Math.max(0, 100 - located.length));
     if (!venues.length) {
       throw new AppError(
-        "No places found near the middle. Try a different place type.",
+        customQuery
+          ? `No places found for "${customQuery}" near the middle. Try different wording or pick a place type.`
+          : "No places found near the middle. Try a different place type.",
         "NO_VENUES",
         404
       );

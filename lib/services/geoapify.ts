@@ -1,21 +1,23 @@
 import type { AmenityValue, Point, Venue } from "../types";
+import { VENUE_POOL_SIZE } from "../constants";
 import { distanceMeters } from "../geo/geometry";
 import { ExternalApiError } from "../server/errors";
 import { fetchJsonWithTimeout, type UpstreamHttpError } from "../server/fetch";
 import { logger } from "../server/logger";
-import { geoapifyBudget } from "../server/guards";
-import { fetchGoogleVenues } from "./googlePlaces";
+import { fetchGoogleTextVenues, fetchGoogleVenues } from "./googlePlaces";
 
 const RADII = [1500, 4000, 10000] as const;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 100;
+// Fewer venues than this and the next search radius is tried.
+const MIN_VENUES = 10;
 
 const CATEGORY_MAP: Record<AmenityValue, string> = {
   cafe: "catering.cafe",
   restaurant: "catering.restaurant",
-  "cafe|restaurant": "catering.cafe,catering.restaurant",
-  "pub|bar": "catering.pub,catering.bar",
-  "library|community_centre": "education.library,activity.community_center",
+  park: "leisure.park",
+  pub: "catering.pub,catering.bar",
+  club: "adult.nightclub",
 };
 
 type CacheEntry = {
@@ -60,18 +62,48 @@ function cacheVenues(key: string, venues: Venue[]): void {
   }
 }
 
-export async function fetchVenues(
-  seed: Point,
-  amenities: AmenityValue,
-  ip = "local"
-): Promise<Venue[]> {
-  const googleVenues = await fetchGoogleVenues(seed, amenities, ip);
-  if (googleVenues.length >= 6) {
-    return googleVenues.slice(0, 20);
+function toGeoapifyError(error: unknown): ExternalApiError {
+  if (error instanceof Error && error.message === "REQUEST_TIMEOUT") {
+    return new ExternalApiError("Geoapify timed out while searching for venues.", "Geoapify", 504);
   }
 
-  const cacheKey = getCacheKey(seed, amenities);
+  if (error && typeof error === "object" && "status" in error && "upstreamMessage" in error) {
+    const upstream = error as UpstreamHttpError;
 
+    if (upstream.status === 401 || upstream.status === 403) {
+      return new ExternalApiError(
+        "Geoapify API key is missing or invalid.",
+        "Geoapify",
+        502,
+        upstream.status
+      );
+    }
+
+    if (upstream.status === 429) {
+      return new ExternalApiError(
+        "Geoapify daily limit reached. Try again later.",
+        "Geoapify",
+        429,
+        upstream.status
+      );
+    }
+
+    return new ExternalApiError(
+      `Geoapify request failed with status ${upstream.status}${upstream.upstreamMessage ? `: ${upstream.upstreamMessage}` : ""}`,
+      "Geoapify",
+      502,
+      upstream.status
+    );
+  }
+
+  return new ExternalApiError(
+    error instanceof Error ? error.message : "Geoapify is unavailable.",
+    "Geoapify"
+  );
+}
+
+async function fetchGeoapifyVenues(seed: Point, amenities: AmenityValue): Promise<Venue[]> {
+  const cacheKey = getCacheKey(seed, amenities);
   const cached = getCachedVenue(cacheKey);
   if (cached) return cached;
 
@@ -88,7 +120,7 @@ export async function fetchVenues(
     url.searchParams.set("categories", categories);
     url.searchParams.set("filter", `circle:${seed.lon},${seed.lat},${radius}`);
     url.searchParams.set("bias", `proximity:${seed.lon},${seed.lat}`);
-    url.searchParams.set("limit", "30");
+    url.searchParams.set("limit", "50");
     url.searchParams.set("apiKey", apiKey);
 
     let data: unknown;
@@ -96,47 +128,7 @@ export async function fetchVenues(
       const fetched = await fetchJsonWithTimeout(url.toString(), { timeoutMs: 20_000 });
       data = fetched.data;
     } catch (error) {
-      if (error instanceof Error && error.message === "REQUEST_TIMEOUT") {
-        throw new ExternalApiError(
-          "Geoapify timed out while searching for venues.",
-          "Geoapify",
-          504
-        );
-      }
-
-      if (error && typeof error === "object" && "status" in error && "upstreamMessage" in error) {
-        const upstream = error as UpstreamHttpError;
-
-        if (upstream.status === 401 || upstream.status === 403) {
-          throw new ExternalApiError(
-            "Geoapify API key is missing or invalid.",
-            "Geoapify",
-            502,
-            upstream.status
-          );
-        }
-
-        if (upstream.status === 429) {
-          throw new ExternalApiError(
-            "Geoapify daily limit reached. Try again later.",
-            "Geoapify",
-            429,
-            upstream.status
-          );
-        }
-
-        throw new ExternalApiError(
-          `Geoapify request failed with status ${upstream.status}${upstream.upstreamMessage ? `: ${upstream.upstreamMessage}` : ""}`,
-          "Geoapify",
-          502,
-          upstream.status
-        );
-      }
-
-      throw new ExternalApiError(
-        error instanceof Error ? error.message : "Geoapify is unavailable.",
-        "Geoapify"
-      );
+      throw toGeoapifyError(error);
     }
 
     const featureCollection = data as {
@@ -170,18 +162,39 @@ export async function fetchVenues(
       .filter((venue): venue is Venue => venue !== null)
       .sort((a, b) => a.away - b.away);
 
-    if (venues.length >= 6) {
-      const nearest = venues.slice(0, 20);
-      cacheVenues(cacheKey, nearest);
-      return nearest;
-    }
-
-    if (radius === 10000) {
-      const nearest = venues.slice(0, 20);
+    if (venues.length >= MIN_VENUES || radius === RADII[RADII.length - 1]) {
+      const nearest = venues.slice(0, VENUE_POOL_SIZE);
       cacheVenues(cacheKey, nearest);
       return nearest;
     }
   }
 
   return [];
+}
+
+export async function fetchVenues(
+  seed: Point,
+  amenities: AmenityValue,
+  ip = "local",
+  customQuery = ""
+): Promise<Venue[]> {
+  // A filled custom search replaces the place type.
+  if (customQuery) return fetchGoogleTextVenues(seed, customQuery, ip);
+
+  const googleVenues = await fetchGoogleVenues(seed, amenities, ip);
+  if (googleVenues.length >= MIN_VENUES) return googleVenues;
+
+  try {
+    const geoVenues = await fetchGeoapifyVenues(seed, amenities);
+    return geoVenues.length > googleVenues.length ? geoVenues : googleVenues;
+  } catch (error) {
+    // Google found something, so a Geoapify failure shouldn't sink the search.
+    if (googleVenues.length) {
+      logger.warn("geoapify_topup_failed", {
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+      return googleVenues;
+    }
+    throw error;
+  }
 }

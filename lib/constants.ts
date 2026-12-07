@@ -9,5 +9,8 @@ export const COLORS = [
   "#7A8B00",
 ] as const;
 
-export const LETTERS = ["A", "B", "C"] as const;
 export const MAX_PEOPLE = 8;
+// Cards shown first, and added by each "Show more" click.
+export const RESULTS_PAGE_SIZE = 8;
+// Candidate venues kept per search (OSRM allows 100 coordinates in total).
+export const VENUE_POOL_SIZE = 30;

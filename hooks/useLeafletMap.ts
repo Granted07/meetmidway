@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
-import { COLORS, LETTERS } from "../lib/constants";
+import { COLORS } from "../lib/constants";
 import { formatRating } from "../lib/format";
 import { distanceMeters, geometricMedian } from "../lib/geo/geometry";
 import type { RoadRoute, SearchResult, ScoredVenue } from "../lib/types";
@@ -257,7 +257,7 @@ export function useLeafletMap({
           icon: pin(
             "venue" + (isActive ? " on" : ""),
             "#F4F1EA",
-            LETTERS[index],
+            String(index + 1),
             isActive ? 40 : 32,
             400 + index * 120,
             newResult || newRanked

@@ -1,6 +1,6 @@
 import type { CSSProperties, PointerEvent } from "react";
 import AnimatedNumber from "./AnimatedNumber";
-import { COLORS, LETTERS } from "../lib/constants";
+import { COLORS, RESULTS_PAGE_SIZE } from "../lib/constants";
 import { formatCount, formatKm, formatMinutes, formatRating } from "../lib/format";
 import type { LocatedPerson, ScoredVenue } from "../lib/types";
 
@@ -23,6 +23,8 @@ export default function ResultCard({
   onSelect,
   onHover,
 }: ResultCardProps) {
+  // New cards from "Show more" animate from 0 again instead of waiting for their index.
+  const stagger = index % RESULTS_PAGE_SIZE;
   const onMove = (event: PointerEvent<HTMLDivElement>): void => {
     const rect = event.currentTarget.getBoundingClientRect();
     event.currentTarget.style.setProperty("--cx", `${event.clientX - rect.left}px`);
@@ -50,7 +52,7 @@ export default function ResultCard({
 
       <div className="card-body">
         <div className="card-head">
-          <span className="badge">{LETTERS[index]}</span>
+          <span className="badge">{index + 1}</span>
           <span className="card-title">
             <span className="name">{venue.name}</span>
             {(hasRating || venue.googleMapsUri) && (
@@ -86,7 +88,7 @@ export default function ResultCard({
           <span className="peak" title="Longest trip">
             <AnimatedNumber
               value={formatMinutes(venue.longest)}
-              delay={index * 120 + 250}
+              delay={stagger * 120 + 250}
             />
             <sup>′</sup>
           </span>
@@ -115,7 +117,7 @@ export default function ResultCard({
                 <span className="row-val">
                   <AnimatedNumber
                     value={formatMinutes(time)}
-                    delay={index * 120 + personIndex * 70 + 250}
+                    delay={stagger * 120 + personIndex * 70 + 250}
                   />
                   ′
                   <span className="row-km">{formatKm(venue.distances[personIndex] ?? 0)}</span>

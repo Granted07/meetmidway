@@ -51,12 +51,7 @@ export type SearchResult = {
 
 export type Goal = "fair" | "total";
 
-export type AmenityValue =
-  | "cafe|restaurant"
-  | "cafe"
-  | "restaurant"
-  | "pub|bar"
-  | "library|community_centre";
+export type AmenityValue = "cafe" | "restaurant" | "park" | "pub" | "club";
 
 export type RoadRoute = {
   coordinates: Array<[number, number]>;

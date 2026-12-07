@@ -91,7 +91,10 @@ export default function MeetApp() {
             <OptionsBar
               venueType={search.venueType}
               goal={search.goal}
+              customQuery={search.customQuery}
               setVenueType={search.setVenueType}
+              setCustomQuery={search.setCustomQuery}
+              onSubmitCustom={() => void search.findSpot()}
               changeGoal={search.changeGoal}
             />
 
@@ -123,7 +126,9 @@ export default function MeetApp() {
 
             {search.result && (
               <ResultsPanel
-                ranked={search.ranked}
+                ranked={search.visible}
+                hasMore={search.hasMore}
+                onShowMore={search.showMore}
                 people={search.result.people}
                 active={search.active}
                 setActive={search.setActive}
@@ -152,7 +157,7 @@ export default function MeetApp() {
 
         <MapView
           result={search.result}
-          ranked={search.ranked}
+          ranked={search.visible}
           active={search.active}
           hovered={hovered}
           busy={search.busy}

@@ -7,7 +7,10 @@ import type { AmenityValue, Goal } from "../lib/types";
 type OptionsBarProps = {
   venueType: AmenityValue;
   goal: Goal;
+  customQuery: string;
   setVenueType: (value: AmenityValue) => void;
+  setCustomQuery: (value: string) => void;
+  onSubmitCustom: () => void;
   changeGoal: (value: Goal) => void;
 };
 
@@ -15,44 +18,44 @@ const cup = "M5 9h10v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9ZM15 10h1.5a2.5 2.5 0 0 1 
 const fork = "M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1.5-3 4-3 7v3h3";
 
 const VENUES: Array<{ value: AmenityValue; label: string; icon: ReactNode }> = [
-  {
-    value: "cafe|restaurant",
-    label: "Cafés and restaurants",
-    icon: (
-      <>
-        <g transform="translate(-6 3) scale(.8)"><path d={cup} /></g>
-        <g transform="translate(9.5 1.5) scale(.85)"><path d={fork} /></g>
-      </>
-    ),
-  },
   { value: "cafe", label: "Cafés", icon: <path d={cup} /> },
   { value: "restaurant", label: "Restaurants", icon: <path d={fork} /> },
-  { value: "pub|bar", label: "Pubs and bars", icon: <path d="M5 4h14l-7 8-7-8ZM12 12v8M8 20h8" /> },
+  { value: "park", label: "Parks", icon: <path d="M12 3l5 7h-3l4 6H6l4-6H7l5-7ZM12 16v5" /> },
   {
-    value: "library|community_centre",
-    label: "Libraries and community centres",
-    icon: <path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4ZM5 17a3 3 0 0 1 3-3h10" />,
+    value: "pub",
+    label: "Pubs",
+    icon: <path d="M6 7h9v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7ZM15 10h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2M6 7a2.5 2.5 0 0 1 2.5-3H12a3 3 0 0 1 3 3M9.5 11v6" />,
+  },
+  {
+    value: "club",
+    label: "Clubs",
+    icon: <path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />,
   },
 ];
 
 const GOALS: Array<{ value: Goal; label: string }> = [
-  { value: "fair", label: "Nobody far" },
-  { value: "total", label: "Least total" },
+  { value: "fair", label: "Fair Distancing" },
+  { value: "total", label: "Total Travel Minimisation" },
 ];
 
 export default function OptionsBar({
   venueType,
   goal,
+  customQuery,
   setVenueType,
+  setCustomQuery,
+  onSubmitCustom,
   changeGoal,
 }: OptionsBarProps) {
   const current = VENUES.find((venue) => venue.value === venueType) ?? VENUES[0];
+  // A filled custom search replaces the place type.
+  const customActive = customQuery.trim().length > 0;
 
   return (
     <div className="options">
       <div className="seg chips" role="radiogroup" aria-label="Place type">
         {VENUES.map((venue) => {
-          const checked = venue.value === venueType;
+          const checked = !customActive && venue.value === venueType;
           return (
             <motion.button
               key={venue.value}
@@ -89,15 +92,47 @@ export default function OptionsBar({
       <div className="chip-label" aria-live="polite">
         <AnimatePresence mode="wait" initial={false}>
           <motion.span
-            key={current.value}
+            key={customActive ? "custom" : current.value}
             initial={{ opacity: 0, y: 6, filter: "blur(4px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
             transition={{ duration: 0.18 }}
           >
-            {current.label}
+            {customActive ? "Custom search" : current.label}
           </motion.span>
         </AnimatePresence>
+      </div>
+
+      <div className="custom-search" data-active={customActive}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M20 20l-4.2-4.2" />
+        </svg>
+        <input
+          type="text"
+          aria-label="Custom place search"
+          placeholder="Or search for anything, e.g. board game café"
+          maxLength={80}
+          autoComplete="off"
+          spellCheck={false}
+          value={customQuery}
+          onChange={(event) => setCustomQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") onSubmitCustom();
+          }}
+        />
+        {customQuery && (
+          <button
+            type="button"
+            className="icon"
+            aria-label="Clear custom search"
+            onClick={() => setCustomQuery("")}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        )}
       </div>
 
       <div className="seg goals" role="radiogroup" aria-label="Best means">
