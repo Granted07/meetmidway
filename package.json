@@ -8,6 +8,7 @@
     "build": "next build"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "framer-motion": "^12.23.0",
     "gsap": "^3.13.0",
     "leaflet": "^1.9.4",
