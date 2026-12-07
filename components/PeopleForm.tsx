@@ -89,7 +89,7 @@ export default function PeopleForm({
     setPinBusy(index);
     const outcome = await locateFor(index);
     setPinBusy(null);
-    if (!outcome.ok) {
+    if ("error" in outcome) {
       setPinError(`Person ${index + 1}: ${outcome.error.message}`);
       return;
     }

@@ -72,7 +72,7 @@ export default function AddressInput({
     setLocateError("");
     const outcome = await onLocate();
     setLocating(false);
-    if (!outcome.ok) setLocateError(outcome.error.message);
+    if ("error" in outcome) setLocateError(outcome.error.message);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
