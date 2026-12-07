@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
+import type { CSSProperties } from "react";
 import AnimatedNumber from "./AnimatedNumber";
-import { useLeafletMap } from "../hooks/useLeafletMap";
+import { useLeafletMap, type EditPin } from "../hooks/useLeafletMap";
 import { geometricMedian } from "../lib/geo/geometry";
 import type { RoadRoute, SearchResult, ScoredVenue } from "../lib/types";
 
@@ -14,13 +15,18 @@ type MapViewProps = {
   busy: boolean;
   setActive: (index: number) => void;
   routes: Array<RoadRoute | null>;
+  onMovePerson?: (index: number, lat: number, lon: number) => void;
+  edit?: EditPin | null;
+  editLabel?: string;
+  onEditMove?: (lat: number, lon: number) => void;
+  onEditDone?: () => void;
 };
 
 const degrees = (value: number): string => value.toFixed(4);
 
 export default function MapView(props: MapViewProps) {
-  const { mapEl } = useLeafletMap(props);
-  const { result, busy } = props;
+  const { mapEl, moving } = useLeafletMap(props);
+  const { result, busy, edit, editLabel, onEditDone } = props;
 
   const middle = useMemo(
     () => (result ? geometricMedian(result.people) : null),
@@ -37,6 +43,42 @@ export default function MapView(props: MapViewProps) {
           <i />
           <i />
           <b />
+        </div>
+      )}
+
+      {edit && (
+        <div
+          className={"center-pin xpin" + (moving ? " lifted" : "")}
+          style={{ "--glow": edit.color } as CSSProperties}
+          aria-hidden="true"
+        >
+          <i className="xpin-shadow" />
+          <i className="xpin-head">
+            <b>{edit.index + 1}</b>
+          </i>
+        </div>
+      )}
+
+      {edit && (
+        <div
+          className="edit-bar"
+          role="status"
+          style={{ "--glow": edit.color } as CSSProperties}
+        >
+          <span className="edit-dot" aria-hidden="true" />
+          <span className="edit-text">
+            <b>Move the map to place the pin</b>
+            <span>{editLabel}</span>
+          </span>
+          <button type="button" onClick={onEditDone}>
+            Done
+          </button>
+        </div>
+      )}
+
+      {result && !edit && (
+        <div className="map-hint" role="status">
+          {busy ? "Searching from the new spot…" : "Drag a pin to try another starting point"}
         </div>
       )}
 

@@ -1,19 +1,28 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import { COLORS, LETTERS } from "../lib/constants";
 import { formatRating } from "../lib/format";
 import { distanceMeters, geometricMedian } from "../lib/geo/geometry";
 import type { RoadRoute, SearchResult, ScoredVenue } from "../lib/types";
 
+/** The "exact location" marker: one draggable pin for the person being adjusted. */
+export type EditPin = { index: number; lat: number; lon: number; color: string };
+
 type UseLeafletMapOptions = {
   result: SearchResult | null;
   ranked: ScoredVenue[];
   active: number;
   hovered: number | null;
+  busy: boolean;
   setActive: (index: number) => void;
   routes: Array<RoadRoute | null>;
+  /** Called when a person's pin is dropped somewhere new (index in result.people). */
+  onMovePerson?: (index: number, lat: number, lon: number) => void;
+  edit?: EditPin | null;
+  /** Called when the exact-location marker is dropped. */
+  onEditMove?: (lat: number, lon: number) => void;
 };
 
 const prefersReducedMotion = (): boolean =>
@@ -35,14 +44,29 @@ export function useLeafletMap({
   ranked,
   active,
   hovered,
+  busy,
   setActive,
   routes,
+  onMovePerson,
+  edit = null,
+  onEditMove,
 }: UseLeafletMapOptions) {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
   const layerRef = useRef<Leaflet.LayerGroup | null>(null);
   const leafletRef = useRef<typeof Leaflet | null>(null);
   const venueMarkers = useRef<Array<Leaflet.Marker | null>>([]);
+  const personMarkers = useRef<Array<Leaflet.Marker | null>>([]);
+  // Latest callback, so changing it never forces the map to redraw.
+  const onMoveRef = useRef(onMovePerson);
+  onMoveRef.current = onMovePerson;
+  const [ready, setReady] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const editRef = useRef<EditPin | null>(edit);
+  editRef.current = edit;
+  const suppressUntil = useRef(0);
+  const onEditMoveRef = useRef(onEditMove);
+  onEditMoveRef.current = onEditMove;
 
   // What was drawn last, so entrance animations play once per change and not
   // on every redraw (routes arrive one at a time and trigger redraws).
@@ -71,6 +95,7 @@ export function useLeafletMap({
         .addTo(map);
       layerRef.current = leaflet.layerGroup().addTo(map);
       mapRef.current = map;
+      setReady(true);
     });
 
     return () => {
@@ -91,6 +116,7 @@ export function useLeafletMap({
 
     layer.clearLayers();
     venueMarkers.current = [];
+    personMarkers.current = [];
     if (!result) {
       lastResult.current = null;
       return;
@@ -190,7 +216,7 @@ export function useLeafletMap({
       .addTo(layer);
 
     result.people.forEach((person, personIndex) => {
-      leaflet
+      const marker = leaflet
         .marker([person.lat, person.lon], {
           icon: pin(
             "person",
@@ -200,9 +226,28 @@ export function useLeafletMap({
             personIndex * 90,
             newResult
           ),
+          draggable: true,
+          zIndexOffset: 500,
+          title: "Drag to move this starting point",
         })
         .bindTooltip(tooltip(person.label.split(",").slice(0, 2).join(",")))
         .addTo(layer);
+
+      let origin = marker.getLatLng();
+      marker.on("dragstart", () => {
+        origin = marker.getLatLng();
+        marker.closeTooltip();
+      });
+      marker.on("dragend", () => {
+        const dropped = marker.getLatLng().wrap();
+        const move = onMoveRef.current;
+        if (!move) {
+          marker.setLatLng(origin);
+          return;
+        }
+        move(personIndex, dropped.lat, dropped.lng);
+      });
+      personMarkers.current[personIndex] = marker;
     });
 
     ranked.forEach((venue, index) => {
@@ -239,10 +284,64 @@ export function useLeafletMap({
     });
   }, [hovered, result, ranked, active, routes]);
 
+  // Exact-location mode: the pin stays fixed in the middle of the map (drawn by
+  // MapView) and the MAP moves under it. When the map stops, its centre becomes
+  // the person's location.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+
+    const onStart = (): void => {
+      if (editRef.current) setMoving(true);
+    };
+    const onEnd = (): void => {
+      setMoving(false);
+      const current = editRef.current;
+      // Ignore the map's own fly-to when a marker opens or its point changes.
+      if (!current || Date.now() < suppressUntil.current) return;
+      const centre = map.getCenter().wrap();
+      if (Math.abs(centre.lat - current.lat) < 2e-6 && Math.abs(centre.lng - current.lon) < 2e-6) return;
+      onEditMoveRef.current?.(centre.lat, centre.lng);
+    };
+
+    map.on("movestart", onStart);
+    map.on("moveend", onEnd);
+    return () => {
+      map.off("movestart", onStart);
+      map.off("moveend", onEnd);
+    };
+  }, [ready]);
+
+  // Bring the map to the person's point when the marker opens (or the point
+  // changes from outside, e.g. a new address is picked). Moves caused by the
+  // user panning already match the point, so nothing happens for them.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !edit) return;
+    const centre = map.getCenter();
+    if (Math.abs(centre.lat - edit.lat) < 1e-5 && Math.abs(centre.lng - edit.lon) < 1e-5) return;
+
+    suppressUntil.current = Date.now() + 1400;
+    const zoom = Math.max(map.getZoom(), 16);
+    if (prefersReducedMotion()) map.setView([edit.lat, edit.lon], zoom);
+    else map.flyTo([edit.lat, edit.lon], zoom, { duration: 1.1 });
+  }, [ready, edit?.index, edit?.lat, edit?.lon]);
+
+  // Pins can be dragged only while no search is running (and a handler exists).
+  useEffect(() => {
+    const canDrag = !busy && !!onMovePerson;
+    personMarkers.current.forEach((marker) => {
+      if (!marker?.dragging) return;
+      if (canDrag) marker.dragging.enable();
+      else marker.dragging.disable();
+    });
+  }, [busy, onMovePerson, result, ranked, active, routes]);
+
   // Fly the camera to frame everyone when a new result arrives.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !result) return;
+    // Don't re-frame the map while a pin is being placed.
+    if (!map || !result || editRef.current) return;
 
     const points: Array<[number, number]> = [
       ...result.people.map((person): [number, number] => [person.lat, person.lon]),
@@ -257,5 +356,5 @@ export function useLeafletMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);
 
-  return { mapEl };
+  return { mapEl, moving };
 }

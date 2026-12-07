@@ -720,6 +720,65 @@ input:focus {
 @keyframes hud-in { from { opacity: 0; transform: translateY(-12px); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
+/* ───────── Use my location / nearby / drag-to-search ───────── */
+.input-shell.has-locate input { padding-right: 46px; }
+.locate {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.locate:hover { background: var(--surface-2); color: var(--ink); }
+.locate svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+.locate[data-state="busy"] { color: var(--ink); cursor: progress; }
+.locate[data-state="busy"] svg { animation: locate-pulse 1s ease-in-out infinite; }
+.locate[data-state="error"] { color: #ff9eab; }
+.locate-error { margin: 7px 2px 0; color: #ff9eab; font-size: 0.82rem; line-height: 1.35; }
+.suggestions-title {
+  padding: 6px 11px 4px;
+  color: var(--faint);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.leaflet-marker-draggable .pin.person { cursor: grab; }
+.leaflet-dragging .leaflet-marker-draggable .pin.person { cursor: grabbing; }
+.map-hint {
+  position: absolute;
+  left: 24px;
+  bottom: 22px;
+  z-index: 3;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(12, 14, 21, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--muted);
+  font-size: 0.78rem;
+  pointer-events: none;
+  animation: hud-in 0.9s var(--ease) 1.2s backwards;
+}
+@keyframes locate-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.8); opacity: 0.45; } }
+
 /* ───────── Small screens ───────── */
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; grid-template-rows: auto 70vh; height: auto; }

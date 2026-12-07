@@ -1,0 +1,104 @@
+/* Exact-location marker: the button beside each address box, the draggable
+   map pin, and the bar shown while a pin is being adjusted. */
+
+.pin-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.3s;
+}
+.pin-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pin-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line-2); color: var(--ink); }
+.pin-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.pin-btn[aria-pressed="true"] {
+  background: var(--c);
+  border-color: var(--c);
+  color: #fff;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--c) 55%, transparent);
+}
+
+/* The teardrop pin. It stays fixed in the middle of the map while the map moves. */
+.xpin { position: relative; width: 36px; height: 48px; transition: transform 0.28s var(--spring); }
+.center-pin { position: absolute; left: 50%; top: 50%; z-index: 3; margin: -44px 0 0 -18px; pointer-events: none; }
+.xpin-head {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 2px solid rgba(7, 8, 13, 0.92);
+  border-radius: 50% 50% 50% 0;
+  background: var(--glow);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3), 0 10px 22px rgba(0, 0, 0, 0.55), 0 0 26px color-mix(in srgb, var(--glow) 55%, transparent);
+  transform: rotate(-45deg);
+}
+.xpin-head b { color: #fff; font: 700 13px var(--font); transform: rotate(45deg); }
+.xpin-shadow {
+  position: absolute;
+  left: 11px;
+  top: 41px;
+  width: 14px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  filter: blur(2px);
+  transition: transform 0.28s var(--spring), opacity 0.28s;
+}
+.xpin.lifted { transform: translateY(-14px); }
+.xpin.lifted .xpin-shadow { transform: translateY(14px) scale(1.5); opacity: 0.55; }
+
+.edit-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(560px, calc(100% - 48px));
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 18px;
+  background: rgba(12, 14, 21, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.8);
+  transform: translateX(-50%);
+  animation: edit-in 0.5s var(--ease) backwards;
+}
+.edit-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 14px var(--glow); }
+.edit-text { display: grid; gap: 1px; min-width: 0; font-size: 0.84rem; }
+.edit-text b { font-weight: 600; }
+.edit-text span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.edit-bar button {
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 700;
+  cursor: pointer;
+}
+@keyframes edit-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+
+.pin-btn[data-state="busy"] { color: var(--ink); cursor: progress; }
+.pin-btn[data-state="busy"] svg { animation: locate-pulse 1s ease-in-out infinite; }

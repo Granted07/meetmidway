@@ -1,10 +1,12 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { useRef, useState } from "react";
+import "../app/exact-pin.css";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMeetingSearch } from "../hooks/useMeetingSearch";
 import { useRoadRoutes } from "../hooks/useRoadRoutes";
+import { COLORS } from "../lib/constants";
 import FieldBackground from "./FieldBackground";
 import FindButton from "./FindButton";
 import Heading from "./Heading";
@@ -19,6 +21,46 @@ export default function MeetApp() {
   const activeVenue = search.ranked[search.active] ?? null;
   const roadRoutes = useRoadRoutes(search.result, activeVenue);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Exact-location marker: which person's pin is being fine-tuned on the map.
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const moved = useRef(false);
+  const editSelected = editIndex !== null ? search.people[editIndex]?.selected : null;
+  const edit =
+    editIndex !== null && editSelected
+      ? {
+          index: editIndex,
+          lat: editSelected.lat,
+          lon: editSelected.lon,
+          color: COLORS[editIndex % COLORS.length],
+        }
+      : null;
+
+  // Close the marker if its person is removed or their address is edited by hand.
+  useEffect(() => {
+    if (editIndex !== null && !search.people[editIndex]?.selected) setEditIndex(null);
+  }, [editIndex, search.people]);
+
+  useEffect(() => {
+    if (editIndex === null) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setEditIndex(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editIndex]);
+
+  const toggleEdit = (index: number): void => {
+    moved.current = false;
+    setEditIndex((current) => (current === index ? null : index));
+  };
+
+  // Done: if results are already showing and the pin moved, search again.
+  const finishEdit = (): void => {
+    setEditIndex(null);
+    if (moved.current && search.result) void search.refreshSearch();
+    moved.current = false;
+  };
 
   const phase = search.busy ? "busy" : search.result ? "done" : "idle";
 
@@ -36,7 +78,12 @@ export default function MeetApp() {
               setPerson={search.setPerson}
               selectSuggestion={search.selectSuggestion}
               addPerson={search.addPerson}
-              removePerson={search.removePerson}
+              removePerson={(index) => {
+                setEditIndex(null);
+                search.removePerson(index);
+              }}
+              editIndex={editIndex}
+              onToggleEdit={toggleEdit}
               findSpot={search.findSpot}
               busy={search.busy}
             />
@@ -111,6 +158,15 @@ export default function MeetApp() {
           busy={search.busy}
           setActive={search.setActive}
           routes={roadRoutes.routes}
+          onMovePerson={(index, lat, lon) => void search.movePerson(index, lat, lon)}
+          edit={edit}
+          editLabel={editSelected?.label}
+          onEditMove={(lat, lon) => {
+            if (editIndex === null) return;
+            moved.current = true;
+            search.setPersonLocation(editIndex, lat, lon);
+          }}
+          onEditDone={finishEdit}
         />
       </main>
     </MotionConfig>

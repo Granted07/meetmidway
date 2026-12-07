@@ -5,7 +5,9 @@ import type { CSSProperties } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import AddressInput from "./AddressInput";
 import Magnetic from "./Magnetic";
+import { useDeviceLocation, type LocateOutcome } from "../hooks/useDeviceLocation";
 import { COLORS, MAX_PEOPLE } from "../lib/constants";
+import { formatCoords } from "../lib/geo/coords";
 import type { PersonInput, Suggestion } from "../lib/types";
 
 type PeopleFormProps = {
@@ -16,6 +18,9 @@ type PeopleFormProps = {
   removePerson: (index: number) => void;
   findSpot: () => Promise<void>;
   busy?: boolean;
+  /** Index of the person whose exact-location marker is active on the map. */
+  editIndex?: number | null;
+  onToggleEdit?: (index: number) => void;
 };
 
 export default function PeopleForm({
@@ -26,10 +31,16 @@ export default function PeopleForm({
   removePerson,
   findSpot,
   busy = false,
+  editIndex = null,
+  onToggleEdit,
 }: PeopleFormProps) {
   // Stable ids so rows animate in/out instead of morphing into each other.
   const [ids, setIds] = useState<number[]>([0, 1]);
   const nextId = useRef(2);
+  // Device position is only requested when a locate button is clicked.
+  const device = useDeviceLocation();
+  const [pinBusy, setPinBusy] = useState<number | null>(null);
+  const [pinError, setPinError] = useState("");
 
   const firstSelected = people[0]?.selected;
   const bias = firstSelected
@@ -48,6 +59,43 @@ export default function PeopleForm({
     removePerson(index);
   };
 
+  const locateFor = async (index: number): Promise<LocateOutcome> => {
+    const outcome = await device.locate();
+    if (!outcome.ok) return outcome;
+
+    const { lat, lon } = outcome.coords;
+    const label = outcome.label ?? `My location (${formatCoords(lat, lon)})`;
+    selectSuggestion(index, {
+      id: `device-${lat}-${lon}`,
+      primary: label,
+      secondary: "",
+      label,
+      lat,
+      lon,
+    });
+    return outcome;
+  };
+
+  // With an address: open the exact-location pin. Without one: use the
+  // device's current location as the starting point, then open the pin there.
+  const pressPin = async (index: number): Promise<void> => {
+    if (!onToggleEdit) return;
+    setPinError("");
+    if (people[index]?.selected) {
+      onToggleEdit(index);
+      return;
+    }
+    if (pinBusy !== null) return;
+    setPinBusy(index);
+    const outcome = await locateFor(index);
+    setPinBusy(null);
+    if (!outcome.ok) {
+      setPinError(`Person ${index + 1}: ${outcome.error.message}`);
+      return;
+    }
+    onToggleEdit(index);
+  };
+
   return (
     <>
       <ul className="stops" data-busy={busy}>
@@ -57,6 +105,8 @@ export default function PeopleForm({
             const next = COLORS[(index + 1) % COLORS.length];
             const state = person.selected ? "set" : person.text.trim() ? "typed" : "idle";
             const level = person.selected ? 2 : person.text.trim() ? 1 : 0;
+            // Search near the first person; before that, near the device (if shared).
+            const rowBias = (index === 0 ? null : bias) ?? device.coords;
 
             return (
               <motion.li
@@ -90,11 +140,40 @@ export default function PeopleForm({
                   index={index}
                   value={person.text}
                   selectedLabel={person.selected?.label ?? null}
-                  bias={index === 0 ? null : bias}
+                  bias={rowBias}
+                  nearbyOrigin={device.coords}
+                  region={device.region}
                   onChange={(value) => setPerson(index, value)}
                   onSelect={(suggestion) => selectSuggestion(index, suggestion)}
                   onEnterWithoutSelection={() => void findSpot()}
+                  onLocate={() => locateFor(index)}
                 />
+
+                {onToggleEdit && (
+                  <button
+                    type="button"
+                    className="pin-btn"
+                    aria-pressed={editIndex === index}
+                    data-state={pinBusy === index ? "busy" : "idle"}
+                    aria-busy={pinBusy === index}
+                    aria-label={`Fine-tune person ${index + 1}'s exact location on the map`}
+                    title={
+                      pinBusy === index
+                        ? "Finding you…"
+                        : !person.selected
+                          ? "Use my current location, then fine-tune on the map"
+                          : editIndex === index
+                            ? "Done adjusting"
+                            : "Set exact location on the map"
+                    }
+                    onClick={() => void pressPin(index)}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z" />
+                      <circle cx="12" cy="9.5" r="2.4" />
+                    </svg>
+                  </button>
+                )}
 
                 {people.length > 2 && (
                   <motion.button
@@ -116,6 +195,12 @@ export default function PeopleForm({
           })}
         </AnimatePresence>
       </ul>
+
+      {pinError && (
+        <p className="locate-error" role="alert">
+          {pinError}
+        </p>
+      )}
 
       <Magnetic className="add-host" strengthX={0.2} strengthY={0.5}>
         <button

@@ -41,6 +41,14 @@ export async function GET(request: NextRequest) {
     bias = { lat, lon };
   }
 
+  // Optional region (from the person's device location) used to rank results:
+  // same state first, then same country, then foreign.
+  const countryText = request.nextUrl.searchParams.get("cc")?.trim().toLowerCase() ?? "";
+  const stateText = request.nextUrl.searchParams.get("state")?.trim().slice(0, 80) ?? "";
+  const region = /^[a-z]{2}$/.test(countryText)
+    ? { countryCode: countryText, state: stateText || undefined }
+    : null;
+
   const ip = getIp(request);
   if (!suggestionIpLimit.allow(ip)) {
     logger.warn("suggestion_rate_limit", { ip });
@@ -51,14 +59,14 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await suggest(query, bias);
+    const result = await suggest(query, bias, region);
     return NextResponse.json(result, {
       headers: { "Cache-Control": "private, max-age=600" },
     });
   } catch (error) {
     logger.error("suggestion_request_failed", {
       errorMessage: error instanceof Error ? error.message : String(error),
-      cacheKey: getSuggestionCacheKey(query, bias),
+      cacheKey: getSuggestionCacheKey(query, bias, region),
     });
     return NextResponse.json(
       { suggestions: [], source: "none" },

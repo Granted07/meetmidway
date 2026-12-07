@@ -1,22 +1,27 @@
 "use client";
 
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Suggestion } from "../lib/types";
 import {
   useAddressSuggestions,
   type SuggestionBias,
 } from "../hooks/useAddressSuggestions";
+import type { LocateOutcome } from "../hooks/useDeviceLocation";
+import type { Region } from "../lib/geo/coords";
 
 type AddressInputProps = {
   index: number;
   value: string;
   selectedLabel: string | null;
   bias: SuggestionBias;
+  nearbyOrigin: SuggestionBias;
+  region: Region | null;
   onChange: (value: string) => void;
   onSelect: (suggestion: Suggestion) => void;
   onEnterWithoutSelection: () => void;
+  onLocate: () => Promise<LocateOutcome>;
 };
 
 export default function AddressInput({
@@ -24,14 +29,26 @@ export default function AddressInput({
   value,
   selectedLabel,
   bias,
+  nearbyOrigin,
+  region,
   onChange,
   onSelect,
   onEnterWithoutSelection,
+  onLocate,
 }: AddressInputProps) {
   const listboxId = useId();
+  const focused = useRef(false);
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
-  const { suggestions } = useAddressSuggestions(value, bias, selectedLabel);
+  const [locating, setLocating] = useState(false);
+  const [locateError, setLocateError] = useState("");
+  const { suggestions, mode } = useAddressSuggestions(
+    value,
+    bias,
+    selectedLabel,
+    nearbyOrigin,
+    region
+  );
 
   useEffect(() => {
     setHighlightedIndex(-1);
@@ -39,12 +56,23 @@ export default function AddressInput({
 
   useEffect(() => {
     if (suggestions.length === 0) setOpen(false);
-  }, [suggestions]);
+    // Nearby places arrive after focus: open them when the field is still focused.
+    else if (mode === "nearby" && focused.current) setOpen(true);
+  }, [suggestions, mode]);
 
   const selectSuggestion = (suggestion: Suggestion): void => {
     onSelect(suggestion);
     setOpen(false);
     setHighlightedIndex(-1);
+  };
+
+  const locate = async (): Promise<void> => {
+    if (locating) return;
+    setLocating(true);
+    setLocateError("");
+    const outcome = await onLocate();
+    setLocating(false);
+    if (!outcome.ok) setLocateError(outcome.error.message);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -99,10 +127,11 @@ export default function AddressInput({
   };
 
   const showList = open && suggestions.length > 0;
+  const locateState = locating ? "busy" : locateError ? "error" : "idle";
 
   return (
     <div className="address-input">
-      <div className="input-shell" onPointerMove={trackPointer}>
+      <div className="input-shell has-locate" onPointerMove={trackPointer}>
         <input
           role="combobox"
           aria-label={`Person ${index + 1} location`}
@@ -120,15 +149,50 @@ export default function AddressInput({
           value={value}
           onChange={(event) => {
             onChange(event.target.value);
+            setLocateError("");
             setOpen(true);
           }}
           onFocus={() => {
+            focused.current = true;
             if (suggestions.length > 0) setOpen(true);
           }}
-          onBlur={() => setOpen(false)}
+          onBlur={() => {
+            focused.current = false;
+            setOpen(false);
+          }}
           onKeyDown={handleKeyDown}
         />
+
+        <button
+          type="button"
+          className="locate"
+          data-state={locateState}
+          aria-label={`Use my current location for person ${index + 1}`}
+          title={locating ? "Finding you…" : "Use my current location"}
+          aria-busy={locating}
+          onClick={() => void locate()}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" />
+            <circle cx="12" cy="12" r="7.2" />
+            <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+          </svg>
+        </button>
       </div>
+
+      <AnimatePresence>
+        {locateError && (
+          <motion.p
+            className="locate-error"
+            role="alert"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+          >
+            {locateError}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {showList && (
@@ -141,6 +205,11 @@ export default function AddressInput({
             exit={{ opacity: 0, y: -6, scale: 0.98, transition: { duration: 0.12 } }}
             transition={{ type: "spring", stiffness: 520, damping: 34 }}
           >
+            {mode === "nearby" && (
+              <div className="suggestions-title" role="presentation">
+                Near you
+              </div>
+            )}
             {suggestions.map((suggestion, suggestionIndex) => {
               const highlighted = suggestionIndex === highlightedIndex;
               return (
