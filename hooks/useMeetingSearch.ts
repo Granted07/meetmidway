@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { MAX_PEOPLE, RESULTS_PAGE_SIZE } from "../lib/constants";
+import { useState } from "react";
+import { MAX_PEOPLE } from "../lib/constants";
 import { reverseLabel } from "../lib/client/reverse";
 import { formatCoords, parseLatLon } from "../lib/geo/coords";
-import { sortVenues } from "../lib/geo/scoring";
+import { useRankedResults } from "./useRankedResults";
 import type {
   AmenityValue,
   Goal,
@@ -44,18 +44,10 @@ export function useMeetingSearch() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<SearchResult | null>(null);
-  const [active, setActive] = useState(0);
-  const [visibleCount, setVisibleCount] = useState(RESULTS_PAGE_SIZE);
-
-  // Every candidate, best first. Only the first `visibleCount` are shown.
-  const ranked = useMemo(
-    () => (result ? sortVenues(result.scored, goal) : []),
-    [result, goal]
+  const { ranked, visible, hasMore, showMore, active, setActive } = useRankedResults(
+    result?.scored ?? null,
+    goal
   );
-  const visible = useMemo(() => ranked.slice(0, visibleCount), [ranked, visibleCount]);
-  const hasMore = ranked.length > visibleCount;
-
-  const showMore = (): void => setVisibleCount((count) => count + RESULTS_PAGE_SIZE);
 
   // Picking a place type clears the custom search (a filled custom search replaces the type).
   const setVenueType = (value: AmenityValue): void => {
@@ -155,8 +147,6 @@ export function useMeetingSearch() {
 
       const success = payload as MeetingApiResponse;
       setResult({ people: success.people, scored: success.scored });
-      setActive(0);
-      setVisibleCount(RESULTS_PAGE_SIZE);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Something went wrong. Try again.");
     } finally {
@@ -222,11 +212,7 @@ export function useMeetingSearch() {
     await runSearch(list);
   }
 
-  const changeGoal = (nextGoal: Goal): void => {
-    setGoal(nextGoal);
-    setActive(0);
-    setVisibleCount(RESULTS_PAGE_SIZE);
-  };
+  const changeGoal = (nextGoal: Goal): void => setGoal(nextGoal);
 
   return {
     people,

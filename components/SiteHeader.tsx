@@ -1,12 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { generateCode, sessionPath } from "../lib/session";
-
 export default function SiteHeader() {
-  const router = useRouter();
-
   return (
     <header className="site-header">
       <Link href="/" className="brand" aria-label="MeetMidway home">
@@ -21,13 +16,9 @@ export default function SiteHeader() {
         <Link href="/join" className="nav-link">
           Join
         </Link>
-        <button
-          type="button"
-          className="nav-cta"
-          onClick={() => router.push(sessionPath(generateCode(), true))}
-        >
+        <Link href="/s/new" className="nav-cta">
           Go live
-        </button>
+        </Link>
       </nav>
     </header>
   );

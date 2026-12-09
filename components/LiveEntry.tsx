@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import type { PointerEvent } from "react";
 import CodeInput from "./CodeInput";
-import { CODE_LENGTH, cleanCode, generateCode, sessionPath } from "../lib/session";
+import { CODE_LENGTH, cleanCode, sessionPath } from "../lib/session";
 
 const spring = { stiffness: 220, damping: 22 };
 
@@ -51,7 +51,7 @@ export default function LiveEntry() {
         <button
           type="button"
           className="btn-solid"
-          onClick={() => router.push(sessionPath(generateCode(), true))}
+          onClick={() => router.push("/s/new")}
         >
           <svg viewBox="0 0 24 24" className="btn-icon" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />

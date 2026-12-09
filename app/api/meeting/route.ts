@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { geometricMedian } from "../../../lib/geo/geometry";
-import { scoreVenues } from "../../../lib/geo/scoring";
 import { geocode, sleep } from "../../../lib/services/nominatim";
-import { fetchVenues } from "../../../lib/services/geoapify";
-import { travelTimes } from "../../../lib/services/osrm";
+import { runMeetingPipeline } from "../../../lib/services/meetingPipeline";
 import { AppError, ExternalApiError, errorResponse } from "../../../lib/server/errors";
 import { logger } from "../../../lib/server/logger";
 import type { AmenityValue, Goal, LocatedPerson } from "../../../lib/types";
@@ -125,31 +122,14 @@ export async function POST(request: NextRequest) {
       if (index < people.length - 1) await sleep(1100);
     }
 
-    const seed = geometricMedian(located);
     const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
     const visitorIp = forwardedIp || "local";
-    const venues = (
-      await fetchVenues(seed, venueType, visitorIp, customQuery)
-    ).slice(0, Math.max(0, 100 - located.length));
-    if (!venues.length) {
-      throw new AppError(
-        customQuery
-          ? `No places found for "${customQuery}" near the middle. Try different wording or pick a place type.`
-          : "No places found near the middle. Try a different place type.",
-        "NO_VENUES",
-        404
-      );
-    }
-
-    const travel = await travelTimes(located, venues);
-    const scored = scoreVenues(venues, travel.durations, travel.distances);
-    if (!scored.length) {
-      throw new AppError(
-        "None of the places nearby could be reached by road.",
-        "NO_REACHABLE_VENUES",
-        404
-      );
-    }
+    const scored = await runMeetingPipeline({
+      people: located,
+      venueType,
+      customQuery,
+      ip: visitorIp,
+    });
 
     logger.info("meeting_search_completed", {
       requestId,

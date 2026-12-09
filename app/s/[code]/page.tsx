@@ -8,15 +8,9 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-type SessionPageProps = {
-  params: Promise<{ code: string }>;
-  searchParams: Promise<{ host?: string }>;
-};
-
-export default async function SessionPage({ params, searchParams }: SessionPageProps) {
+export default async function SessionPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  const { host } = await searchParams;
   const normalized = code.toUpperCase();
   if (!isValidCode(normalized)) notFound();
-  return <SessionRoom code={normalized} host={host === "1"} />;
+  return <SessionRoom code={normalized} />;
 }

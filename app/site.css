@@ -216,3 +216,7 @@
 .map { transition: opacity 0.6s var(--ease), visibility 0.6s; }
 .scene-only .map { opacity: 0; visibility: hidden; }
 @media (min-width: 861px) { .map-jump { display: none; } }
+
+/* Read-only options: live guests, ended sessions, or a search in progress. */
+.options[data-readonly="true"] :is(.chip, .goal) { pointer-events: none; }
+.options[data-readonly="true"] .custom-search input { cursor: default; }

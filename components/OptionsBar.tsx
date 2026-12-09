@@ -12,6 +12,7 @@ type OptionsBarProps = {
   setCustomQuery: (value: string) => void;
   onSubmitCustom: () => void;
   changeGoal: (value: Goal) => void;
+  readOnly?: boolean;
 };
 
 const cup = "M5 9h10v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9ZM15 10h1.5a2.5 2.5 0 0 1 0 5H15M8 3v2M12 3v2";
@@ -46,13 +47,14 @@ export default function OptionsBar({
   setCustomQuery,
   onSubmitCustom,
   changeGoal,
+  readOnly = false,
 }: OptionsBarProps) {
   const current = VENUES.find((venue) => venue.value === venueType) ?? VENUES[0];
   // A filled custom search replaces the place type.
   const customActive = customQuery.trim().length > 0;
 
   return (
-    <div className="options">
+    <div className="options" data-readonly={readOnly}>
       <div className="seg chips" role="radiogroup" aria-label="Place type">
         {VENUES.map((venue) => {
           const checked = !customActive && venue.value === venueType;
@@ -65,6 +67,7 @@ export default function OptionsBar({
               aria-label={venue.label}
               title={venue.label}
               className="chip"
+              disabled={readOnly}
               onClick={() => setVenueType(venue.value)}
               whileTap={{ scale: 0.88 }}
             >
@@ -116,12 +119,13 @@ export default function OptionsBar({
           autoComplete="off"
           spellCheck={false}
           value={customQuery}
+          readOnly={readOnly}
           onChange={(event) => setCustomQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") onSubmitCustom();
           }}
         />
-        {customQuery && (
+        {customQuery && !readOnly &&(
           <button
             type="button"
             className="icon"
@@ -145,6 +149,7 @@ export default function OptionsBar({
               role="radio"
               aria-checked={checked}
               className="goal"
+              disabled={readOnly}
               onClick={() => changeGoal(option.value)}
             >
               {checked && (

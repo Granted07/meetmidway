@@ -88,7 +88,7 @@ export default function MapView(props: MapViewProps) {
         </div>
       )}
 
-      {result && !edit && (
+      {result && !edit && props.onMovePerson && (
         <div className="map-hint" role="status">
           {busy ? "Searching from the new spot…" : "Drag a pin to try another starting point"}
         </div>

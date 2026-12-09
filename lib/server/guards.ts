@@ -172,6 +172,7 @@ export const routeCache = new MemoryLruCache<string, import("../types").RoadRout
 );
 export const routeCoalescer = new MemoryRequestCoalescer();
 export const routeIpLimit = new MemorySlidingWindowLimit(60, 60 * 1000);
+export const sessionSearchLimit = new MemorySlidingWindowLimit(5, 60 * 1000);
 
 function parseGoogleMonthlyCap(): number {
   const configured = Number.parseInt(process.env.GOOGLE_PLACES_MONTHLY_CAP ?? "800", 10);
