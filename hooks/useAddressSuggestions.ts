@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatCoords, parseLatLon, type Region } from "../lib/geo/coords";
 import type { Suggestion } from "../lib/types";
 
@@ -30,12 +30,22 @@ function setModuleCache(key: string, value: Suggestion[]): void {
   }
 }
 
+function newSessionToken(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
 /**
- * - typed text (3+ chars): address search, biased toward `bias` and ranked by
- *   `region` (same state, then same country, then foreign)
+ * - typed text (3+ chars): address search (Google Places Autocomplete, with a
+ *   Geoapify/Photon fallback on the server), biased toward `bias`
  * - typed "lat, lon": a single "use these coordinates" suggestion
  * - empty field + `nearbyOrigin` (set only after the user shared their location):
  *   places near the device
+ *
+ * Google suggestions have no coordinates yet. Call `resolveSuggestion` on the
+ * one the person picks to get them (this also ends the Google billing session).
  */
 export function useAddressSuggestions(
   query: string,
@@ -49,6 +59,34 @@ export function useAddressSuggestions(
   const [loading, setLoading] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
+  const sessionRef = useRef<string | null>(null);
+
+  const getToken = (): string => {
+    if (!sessionRef.current) sessionRef.current = newSessionToken();
+    return sessionRef.current;
+  };
+
+  const resolveSuggestion = useCallback(
+    async (suggestion: Suggestion): Promise<Suggestion | null> => {
+      if (!suggestion.placeId) return suggestion;
+      const token = sessionRef.current;
+      sessionRef.current = null; // a pick ends the session
+      try {
+        const params = new URLSearchParams({ id: suggestion.placeId });
+        if (token) params.set("st", token);
+        const response = await fetch(`/api/place?${params.toString()}`);
+        if (!response.ok) return null;
+        const data = (await response.json()) as { place?: { lat?: number; lon?: number } };
+        const lat = data.place?.lat;
+        const lon = data.place?.lon;
+        if (typeof lat !== "number" || typeof lon !== "number") return null;
+        return { ...suggestion, lat, lon };
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const text = normalizeQuery(query);
@@ -148,6 +186,7 @@ export function useAddressSuggestions(
         params.set("cc", region.countryCode);
         if (region.state) params.set("state", region.state);
       }
+      params.set("st", getToken());
       void load(`/api/suggest?${params.toString()}`, key, "search");
     }, 350);
 
@@ -168,5 +207,5 @@ export function useAddressSuggestions(
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  return { suggestions, loading, mode };
+  return { suggestions, loading, mode, resolveSuggestion };
 }

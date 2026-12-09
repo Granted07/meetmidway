@@ -5,6 +5,11 @@ export type Suggestion = {
   label: string;
   lat: number;
   lon: number;
+  /**
+   * Set on Google address suggestions. Google's autocomplete returns no
+   * coordinates, so lat/lon are 0 until the pick is resolved via /api/place.
+   */
+  placeId?: string;
 };
 
 export type AddressSelection = {

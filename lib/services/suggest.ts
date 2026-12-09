@@ -10,16 +10,17 @@ import {
   suggestionCoalescer,
 } from "../server/guards";
 import { logger } from "../server/logger";
+import { googleAutocomplete } from "./googleAutocomplete";
 import { parsePlaces, type PlaceSuggestion } from "./geo-parse";
 
 export type SuggestResult = {
   suggestions: Suggestion[];
-  source: "geoapify" | "photon" | "none";
+  source: "google" | "geoapify" | "photon" | "none";
 };
 
 export type SuggestBias = { lat: number; lon: number } | null;
-// Where the person is (from device location). When set, results are ordered:
-// same state, then same country, then the rest of the world.
+// Where the person is (from device location). Used to order the Geoapify/Photon
+// fallback: same state, then same country, then the rest of the world.
 export type SuggestRegion = { state?: string; countryCode?: string } | null;
 
 const norm = (value?: string): string => (value ?? "").trim().toLowerCase();
@@ -148,34 +149,44 @@ async function fetchPhoton(
   }
 }
 
+// Google Places Autocomplete first; Geoapify, then Photon, only when Google is
+// not configured, over its monthly cap, or returns nothing.
 export async function suggest(
   query: string,
   bias: SuggestBias,
-  region: SuggestRegion = null
+  region: SuggestRegion = null,
+  sessionToken?: string
 ): Promise<SuggestResult> {
   const cacheKey = getSuggestionCacheKey(query, bias, region);
-  const cached = suggestionCache.get(cacheKey);
-  if (cached) {
-    logger.info("suggestion_cache_hit", { cacheKey, source: cached.source });
-    return cached;
-  }
 
   return suggestionCoalescer.run(cacheKey, async () => {
+    const google = await googleAutocomplete(query, bias, sessionToken);
+    if (google.length) {
+      logger.info("suggestions_fetched", { source: "google", count: google.length, cacheKey });
+      return { suggestions: google, source: "google" } as SuggestResult;
+    }
+
+    const cached = suggestionCache.get(cacheKey);
+    if (cached) {
+      logger.info("suggestion_cache_hit", { cacheKey, source: cached.source });
+      return cached as SuggestResult;
+    }
+
     const geoapify = await fetchGeoapify(query, bias, region);
     if (geoapify.length) {
       suggestionCache.set(cacheKey, { suggestions: geoapify, source: "geoapify" });
       logger.info("suggestions_fetched", { source: "geoapify", count: geoapify.length, cacheKey });
-      return { suggestions: geoapify, source: "geoapify" };
+      return { suggestions: geoapify, source: "geoapify" } as SuggestResult;
     }
 
     const photon = await fetchPhoton(query, bias, region);
     if (photon.length) {
       suggestionCache.set(cacheKey, { suggestions: photon, source: "photon" });
       logger.info("suggestions_fetched", { source: "photon", count: photon.length, cacheKey });
-      return { suggestions: photon, source: "photon" };
+      return { suggestions: photon, source: "photon" } as SuggestResult;
     }
 
     logger.info("suggestions_empty", { cacheKey });
-    return { suggestions: [], source: "none" };
+    return { suggestions: [], source: "none" } as SuggestResult;
   });
 }

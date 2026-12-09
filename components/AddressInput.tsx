@@ -41,8 +41,9 @@ export default function AddressInput({
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [locating, setLocating] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [locateError, setLocateError] = useState("");
-  const { suggestions, mode } = useAddressSuggestions(
+  const { suggestions, mode, resolveSuggestion } = useAddressSuggestions(
     value,
     bias,
     selectedLabel,
@@ -61,9 +62,24 @@ export default function AddressInput({
   }, [suggestions, mode]);
 
   const selectSuggestion = (suggestion: Suggestion): void => {
-    onSelect(suggestion);
     setOpen(false);
     setHighlightedIndex(-1);
+
+    // Suggestions without a place id already carry coordinates.
+    if (!suggestion.placeId) {
+      onSelect(suggestion);
+      return;
+    }
+
+    // Google suggestions: fetch the coordinates for the picked place first.
+    void (async () => {
+      setResolving(true);
+      setLocateError("");
+      const resolved = await resolveSuggestion(suggestion);
+      setResolving(false);
+      if (resolved) onSelect(resolved);
+      else setLocateError("Couldn't load that place. Try another suggestion.");
+    })();
   };
 
   const locate = async (): Promise<void> => {
@@ -127,7 +143,7 @@ export default function AddressInput({
   };
 
   const showList = open && suggestions.length > 0;
-  const locateState = locating ? "busy" : locateError ? "error" : "idle";
+  const locateState = locating || resolving ? "busy" : locateError ? "error" : "idle";
 
   return (
     <div className="address-input">
@@ -138,6 +154,7 @@ export default function AddressInput({
           aria-expanded={showList}
           aria-controls={open ? listboxId : undefined}
           aria-autocomplete="list"
+          aria-busy={resolving}
           aria-activedescendant={
             open && highlightedIndex >= 0
               ? `${listboxId}-option-${highlightedIndex}`

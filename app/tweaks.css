@@ -1,0 +1,3 @@
+/* +Add button: no hover transform (rotate / scale / magnetic pull).
+   The colour change and the dashed-to-solid ring on hover are kept. */
+.add:hover:not(:disabled) .add-dot { transform: none; border-style: solid; }

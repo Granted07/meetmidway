@@ -12,6 +12,16 @@ type FieldBackgroundProps = {
 
 const MAX = 8;
 
+// Glow strength of a person's light: an empty row sits at GLOW_BASE, and typing
+// or filling an address adds a boost on top. The boost used to be +0.3 (typed)
+// and +0.75 (address filled); GLOW_BOOST_KEEP keeps only 25% of it (75% dimmer).
+const GLOW_BASE = 0.5;
+const GLOW_BOOST_KEEP = 0.25;
+const glowTarget = (level: number): number => {
+  const full = level >= 2 ? 1.25 : level === 1 ? 0.8 : GLOW_BASE;
+  return GLOW_BASE + (full - GLOW_BASE) * GLOW_BOOST_KEEP;
+};
+
 const VERT = `
 attribute vec2 p;
 void main() { gl_Position = vec4(p, 0.0, 1.0); }
@@ -244,7 +254,7 @@ export default function FieldBackground({ containerRef, phase }: FieldBackground
         pos[i * 2 + 1] = 1 - py / h;
 
         const level = Number(stops[i].dataset.level ?? 0);
-        const target = level >= 2 ? 1.25 : level === 1 ? 0.8 : 0.5;
+        const target = glowTarget(level);
         pw[i] += (target - pw[i]) * (1 - Math.exp(-dt * 6));
 
         const [r, g, b] = hexToRgb(stops[i].dataset.color || "#ffffff");

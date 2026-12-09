@@ -1,10 +1,10 @@
 "use client";
 
+import "../app/tweaks.css";
 import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import AddressInput from "./AddressInput";
-import Magnetic from "./Magnetic";
 import { useDeviceLocation, type LocateOutcome } from "../hooks/useDeviceLocation";
 import { COLORS, MAX_PEOPLE } from "../lib/constants";
 import { formatCoords } from "../lib/geo/coords";
@@ -202,7 +202,8 @@ export default function PeopleForm({
         </p>
       )}
 
-      <Magnetic className="add-host" strengthX={0.2} strengthY={0.5}>
+      {/* Plain wrapper: the magnetic hover pull was removed from this button. */}
+      <div className="add-host">
         <button
           type="button"
           className="add"
@@ -216,7 +217,7 @@ export default function PeopleForm({
           </span>
           Add
         </button>
-      </Magnetic>
+      </div>
     </>
   );
 }

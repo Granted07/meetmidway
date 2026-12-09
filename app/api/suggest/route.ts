@@ -41,13 +41,17 @@ export async function GET(request: NextRequest) {
     bias = { lat, lon };
   }
 
-  // Optional region (from the person's device location) used to rank results:
-  // same state first, then same country, then foreign.
+  // Optional region (from the person's device location) used to rank the
+  // Geoapify/Photon fallback: same state first, then same country, then foreign.
   const countryText = request.nextUrl.searchParams.get("cc")?.trim().toLowerCase() ?? "";
   const stateText = request.nextUrl.searchParams.get("state")?.trim().slice(0, 80) ?? "";
   const region = /^[a-z]{2}$/.test(countryText)
     ? { countryCode: countryText, state: stateText || undefined }
     : null;
+
+  // Google autocomplete session token (groups typing + the final pick for billing).
+  const tokenText = request.nextUrl.searchParams.get("st")?.trim() ?? "";
+  const sessionToken = /^[A-Za-z0-9-]{8,64}$/.test(tokenText) ? tokenText : undefined;
 
   const ip = getIp(request);
   if (!suggestionIpLimit.allow(ip)) {
@@ -59,7 +63,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await suggest(query, bias, region);
+    const result = await suggest(query, bias, region, sessionToken);
     return NextResponse.json(result, {
       headers: { "Cache-Control": "private, max-age=600" },
     });
