@@ -38,11 +38,15 @@ export default function MapView(props: MapViewProps) {
     [result]
   );
 
+  
+  // Scene only: nothing searched yet, and no pin is being placed on the map.
+  const sceneOnly = !result && !edit;
+
   return (
-    <div className="map-wrap">
+    <div className={"map-wrap" + (sceneOnly ? " scene-only" : "")}>
       <div ref={mapEl} className="map" />
 
-      {!result &&
+      {sceneOnly &&
         (props.scene ? (
           <MeetScene nodes={props.scene} busy={busy} />
         ) : (

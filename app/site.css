@@ -212,4 +212,7 @@
 }
 .map-jump svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; transition: transform 0.3s var(--ease); }
 .map-jump[data-up="true"] svg { transform: rotate(180deg); }
+/* Idle: only the 3D scene shows. The map stays mounted (Leaflet needs its size) but is hidden. */
+.map { transition: opacity 0.6s var(--ease), visibility 0.6s; }
+.scene-only .map { opacity: 0; visibility: hidden; }
 @media (min-width: 861px) { .map-jump { display: none; } }

@@ -111,7 +111,7 @@ export default function OptionsBar({
         <input
           type="text"
           aria-label="Custom place search"
-          placeholder="Or search for anything, e.g. board game café"
+          placeholder="Or search for anything, e.g. shopping, shawarma, etc."
           maxLength={80}
           autoComplete="off"
           spellCheck={false}
