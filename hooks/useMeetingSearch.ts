@@ -216,6 +216,12 @@ export function useMeetingSearch() {
     await runSearch(people, { keepResult: true });
   }
 
+  // Live sessions: search an explicit list of people (the room keeps its own list).
+  async function searchPeople(list: PersonInput[]): Promise<void> {
+    if (busy) return;
+    await runSearch(list);
+  }
+
   const changeGoal = (nextGoal: Goal): void => {
     setGoal(nextGoal);
     setActive(0);
@@ -244,6 +250,7 @@ export function useMeetingSearch() {
     changeGoal,
     setActive,
     findSpot,
+    searchPeople,
     movePerson,
     setPersonLocation,
     refreshSearch,

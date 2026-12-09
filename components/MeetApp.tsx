@@ -7,9 +7,12 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMeetingSearch } from "../hooks/useMeetingSearch";
 import { useRoadRoutes } from "../hooks/useRoadRoutes";
 import { COLORS } from "../lib/constants";
+import Credits from "./Credits";
 import FieldBackground from "./FieldBackground";
 import FindButton from "./FindButton";
 import Heading from "./Heading";
+import LiveEntry from "./LiveEntry";
+import MapJump from "./MapJump";
 import MapView from "./MapView";
 import OptionsBar from "./OptionsBar";
 import PeopleForm from "./PeopleForm";
@@ -137,21 +140,11 @@ export default function MeetApp() {
               />
             )}
 
-            <footer className="credits">
-              <span>©</span>
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-                OpenStreetMap
-              </a>
-              <a href="https://project-osrm.org/" target="_blank" rel="noopener noreferrer">
-                OSRM
-              </a>
-              <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">
-                Geoapify
-              </a>
-              <a href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" translate="no">
-                Google Maps
-              </a>
-            </footer>
+            <div className="live-slot">
+              <LiveEntry />
+            </div>
+
+            <Credits />
           </section>
         </div>
 
@@ -163,6 +156,10 @@ export default function MeetApp() {
           busy={search.busy}
           setActive={search.setActive}
           routes={roadRoutes.routes}
+          scene={search.people.map((person, index) => ({
+            color: COLORS[index % COLORS.length],
+            filled: !!person.selected || !!person.text.trim(),
+          }))}
           onMovePerson={(index, lat, lon) => void search.movePerson(index, lat, lon)}
           edit={edit}
           editLabel={editSelected?.label}
@@ -173,6 +170,8 @@ export default function MeetApp() {
           }}
           onEditDone={finishEdit}
         />
+
+        {search.result && <MapJump />}
       </main>
     </MotionConfig>
   );

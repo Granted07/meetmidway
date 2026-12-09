@@ -6,6 +6,10 @@ import AnimatedNumber from "./AnimatedNumber";
 import { useLeafletMap, type EditPin } from "../hooks/useLeafletMap";
 import { geometricMedian } from "../lib/geo/geometry";
 import type { RoadRoute, SearchResult, ScoredVenue } from "../lib/types";
+import dynamic from "next/dynamic";
+import type { SceneNode } from "./MeetScene";
+
+const MeetScene = dynamic(() => import("./MeetScene"), { ssr: false });
 
 type MapViewProps = {
   result: SearchResult | null;
@@ -20,6 +24,7 @@ type MapViewProps = {
   editLabel?: string;
   onEditMove?: (lat: number, lon: number) => void;
   onEditDone?: () => void;
+  scene?: SceneNode[];
 };
 
 const degrees = (value: number): string => value.toFixed(4);
@@ -37,14 +42,17 @@ export default function MapView(props: MapViewProps) {
     <div className="map-wrap">
       <div ref={mapEl} className="map" />
 
-      {!result && (
-        <div className={"idle" + (busy ? " busy" : "")} aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <b />
-        </div>
-      )}
+      {!result &&
+        (props.scene ? (
+          <MeetScene nodes={props.scene} busy={busy} />
+        ) : (
+          <div className={"idle" + (busy ? " busy" : "")} aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <b />
+          </div>
+        ))}
 
       {edit && (
         <div
