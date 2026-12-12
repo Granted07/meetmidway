@@ -35,7 +35,7 @@ export default function NewSessionPage() {
     else setAsking(true);
   }, []);
 
-  if (asking) return <NameGate onSubmit={create} error={error} />;
+  if (asking) return <NameGate host onSubmit={create} error={error} />;
 
   return (
     <main className="join" aria-busy="true">

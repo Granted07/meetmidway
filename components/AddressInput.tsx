@@ -13,6 +13,8 @@ import type { Region } from "../lib/geo/coords";
 
 type AddressInputProps = {
   index: number;
+  label?: string;
+  validationMessage?: string;
   value: string;
   selectedLabel: string | null;
   bias: SuggestionBias;
@@ -26,6 +28,8 @@ type AddressInputProps = {
 
 export default function AddressInput({
   index,
+  label = `Person ${index + 1}`,
+  validationMessage,
   value,
   selectedLabel,
   bias,
@@ -37,6 +41,14 @@ export default function AddressInput({
   onLocate,
 }: AddressInputProps) {
   const listboxId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const selection = useRef(0);
+  useEffect(() => {
+    if (!validationMessage) return;
+    input.current?.focus({ preventScroll: true });
+    input.current?.scrollIntoView({ block: "center" });
+  }, [validationMessage]);
+  useEffect(() => () => { selection.current++; }, []);
   const focused = useRef(false);
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
@@ -65,6 +77,9 @@ export default function AddressInput({
     setOpen(false);
     setHighlightedIndex(-1);
 
+    setResolving(false);
+    setLocateError("");
+    const request = ++selection.current;
     // Suggestions without a place id already carry coordinates.
     if (!suggestion.placeId) {
       onSelect(suggestion);
@@ -76,6 +91,7 @@ export default function AddressInput({
       setResolving(true);
       setLocateError("");
       const resolved = await resolveSuggestion(suggestion);
+      if (selection.current !== request) return;
       setResolving(false);
       if (resolved) onSelect(resolved);
       else setLocateError("Couldn't load that place. Try another suggestion.");
@@ -129,11 +145,9 @@ export default function AddressInput({
   };
 
   const handleMouseDown = (
-    event: MouseEvent<HTMLButtonElement>,
-    suggestion: Suggestion
+    event: MouseEvent<HTMLButtonElement>
   ): void => {
     event.preventDefault();
-    selectSuggestion(suggestion);
   };
 
   const trackPointer = (event: PointerEvent<HTMLDivElement>): void => {
@@ -147,10 +161,15 @@ export default function AddressInput({
 
   return (
     <div className="address-input">
+      <label className="field-label" htmlFor={listboxId + "-field"}>{label}</label>
       <div className="input-shell has-locate" onPointerMove={trackPointer}>
         <input
+          ref={input}
+          id={listboxId + "-field"}
+          aria-invalid={!!validationMessage}
+          aria-describedby={validationMessage ? listboxId + "-error" : undefined}
           role="combobox"
-          aria-label={`Person ${index + 1} location`}
+          aria-label={`${label} location`}
           aria-expanded={showList}
           aria-controls={open ? listboxId : undefined}
           aria-autocomplete="list"
@@ -162,9 +181,11 @@ export default function AddressInput({
           }
           autoComplete="off"
           spellCheck={false}
-          placeholder="Starting from…"
+          placeholder="Starting point"
           value={value}
           onChange={(event) => {
+            selection.current++;
+            setResolving(false);
             onChange(event.target.value);
             setLocateError("");
             setOpen(true);
@@ -184,7 +205,7 @@ export default function AddressInput({
           type="button"
           className="locate"
           data-state={locateState}
-          aria-label={`Use my current location for person ${index + 1}`}
+          aria-label={`Use my current location for ${label}`}
           title={locating ? "Finding you…" : "Use my current location"}
           aria-busy={locating}
           onClick={() => void locate()}
@@ -197,6 +218,7 @@ export default function AddressInput({
         </button>
       </div>
 
+      {validationMessage && <p id={listboxId + "-error"} className="locate-error" role="alert">{validationMessage}</p>}
       <AnimatePresence>
         {locateError && (
           <motion.p
@@ -241,7 +263,7 @@ export default function AddressInput({
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: suggestionIndex * 0.04, duration: 0.25 }}
                   onMouseEnter={() => setHighlightedIndex(suggestionIndex)}
-                  onMouseDown={(event) => handleMouseDown(event, suggestion)}
+                  onMouseDown={handleMouseDown}
                   onClick={() => selectSuggestion(suggestion)}
                 >
                   {highlighted && (

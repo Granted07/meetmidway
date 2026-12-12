@@ -43,7 +43,7 @@ export async function googleAutocomplete(
   const cached = googleAutocompleteCache.get(key);
   if (cached) return cached;
 
-  if (!googleAutocompleteBudget.tryConsume(1)) {
+  if (!(await googleAutocompleteBudget.tryConsume(1))) {
     logger.warn("google_autocomplete_budget_exhausted");
     return [];
   }
@@ -117,7 +117,7 @@ export async function googlePlaceLocation(
   const cached = googlePlaceDetailsCache.get(placeId);
   if (cached) return cached;
 
-  if (!googlePlaceDetailsBudget.tryConsume(1)) {
+  if (!(await googlePlaceDetailsBudget.tryConsume(1))) {
     logger.warn("google_place_details_budget_exhausted");
     return null;
   }

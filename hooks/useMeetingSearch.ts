@@ -1,245 +1,144 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAX_PEOPLE } from "../lib/constants";
 import { reverseLabel } from "../lib/client/reverse";
 import { formatCoords, parseLatLon } from "../lib/geo/coords";
 import { useRankedResults } from "./useRankedResults";
-import type {
-  AmenityValue,
-  Goal,
-  LocatedPerson,
-  PersonInput,
-  ScoredVenue,
-  SearchResult,
-  Suggestion,
-} from "../lib/types";
+import type { AddressSelection, AmenityValue, Goal, PersonInput, SearchResult } from "../lib/types";
 
-type MeetingApiResponse = {
-  people: LocatedPerson[];
-  scored: ScoredVenue[];
-};
-
-type MeetingApiError = {
-  error?: {
-    code?: string;
-    message?: string;
-    requestId?: string;
-  };
-};
-
-type Row =
-  | { query: string }
-  | { query: string; lat: number; lon: number; label: string };
+const empty = (id: number, colorIndex: number): PersonInput => ({ id, colorIndex, text: "", selected: null });
 
 export function useMeetingSearch() {
-  const [people, setPeople] = useState<PersonInput[]>([
-    { text: "", selected: null },
-    { text: "", selected: null },
-  ]);
-  const [venueType, setVenueTypeState] = useState<AmenityValue>("cafe");
-  const [customQuery, setCustomQuery] = useState("");
-  const [goal, setGoal] = useState<Goal>("fair");
+  const [people, setPeople] = useState([empty(0, 0), empty(1, 1)]);
+  const nextId = useRef(2);
+  const [venueType, setVenue] = useState<AmenityValue>("cafe");
+  const [customQuery, setQuery] = useState("");
+  const [goal, changeGoal] = useState<Goal>("fair");
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [invalidId, setInvalidId] = useState<number | null>(null);
   const [result, setResult] = useState<SearchResult | null>(null);
-  const { ranked, visible, hasMore, showMore, active, setActive } = useRankedResults(
-    result?.scored ?? null,
-    goal
-  );
+  const [stale, setStale] = useState(false);
+  const current = useRef<AbortController | null>(null);
+  const ranking = useRankedResults(result?.scored ?? null, goal);
 
-  // Picking a place type clears the custom search (a filled custom search replaces the type).
-  const setVenueType = (value: AmenityValue): void => {
-    setVenueTypeState(value);
-    setCustomQuery("");
-  };
+  useEffect(() => () => current.current?.abort(), []);
 
-  const setPerson = (index: number, value: string): void =>
-    setPeople((list) =>
-      list.map((person, personIndex) =>
-        personIndex === index
-          ? { text: value, selected: null }
-          : person
-      )
-    );
+  function invalidate() {
+    current.current?.abort();
+    current.current = null;
+    setBusy(false);
+    setError("");
+    setInvalidId(null);
+    if (result) setStale(true);
+    setResult(null);
+  }
 
-  const addPerson = (): void => {
-    setPeople((list) => (list.length < MAX_PEOPLE ? [...list, { text: "", selected: null }] : list));
-  };
+  function setVenueType(value: AmenityValue) {
+    if (value !== venueType || customQuery) invalidate();
+    setVenue(value);
+    setQuery("");
+  }
 
-  const removePerson = (index: number): void =>
-    setPeople((list) => list.filter((_, personIndex) => personIndex !== index));
+  function setCustomQuery(value: string) {
+    invalidate();
+    setQuery(value);
+  }
 
-  const selectSuggestion = (index: number, suggestion: Suggestion): void => {
-    setPeople((list) =>
-      list.map((person, personIndex) =>
-        personIndex === index
-          ? {
-              text: suggestion.label,
-              selected: {
-                lat: suggestion.lat,
-                lon: suggestion.lon,
-                label: suggestion.label,
-              },
-            }
-          : person
-      )
-    );
-  };
+  function updatePerson(id: number, text: string, selected: AddressSelection | null) {
+    if (!people.some((p) => p.id === id)) return;
+    invalidate();
+    setPeople((list) => list.map((p) => p.id === id ? { ...p, text, selected } : p));
+  }
 
-  // Runs the search for an explicit list of people (so callers can search
-  // right after changing someone without waiting for state to settle).
-  async function runSearch(
-    list: PersonInput[],
-    options: { keepResult?: boolean } = {}
-  ): Promise<void> {
-    const rows = list
-      .map((person): Row | null => {
-        const query = person.text.trim();
-        if (!query) return null;
-        if (person.selected) {
-          return {
-            query,
-            lat: person.selected.lat,
-            lon: person.selected.lon,
-            label: person.selected.label,
-          };
-        }
-        // Typed "12.9716, 77.5946": search with the coordinates directly.
-        const coords = parseLatLon(query);
-        if (coords) {
-          return { query, lat: coords.lat, lon: coords.lon, label: formatCoords(coords.lat, coords.lon) };
-        }
-        return { query };
-      })
-      .filter((row): row is Row => row !== null);
+  function addPerson() {
+    if (people.length >= MAX_PEOPLE) return;
+    const color = Array.from({ length: MAX_PEOPLE }, (_, i) => i)
+      .find((i) => !people.some((p) => p.colorIndex === i));
+    if (color === undefined) return;
+    const person = empty(nextId.current++, color);
+    setPeople((list) => [...list, person]);
+  }
 
+  function removePerson(id: number) {
+    invalidate();
+    setPeople((list) => list.filter((p) => p.id !== id));
+  }
+
+  async function runSearch(list: PersonInput[]) {
+    current.current?.abort();
+    const rows = list.filter((person) => person.text.trim()).map(({ id, colorIndex, text, selected }) => {
+      const query = text.trim();
+      const coords = selected ?? parseLatLon(query);
+      return { id, colorIndex, query, ...coords, label: selected?.label ?? query };
+    });
     if (rows.length < 2) {
       setBusy(false);
-      setError("Add at least two locations.");
+      const missing = list.find((p) => !p.text.trim());
+      setInvalidId(missing?.id ?? null);
+      setError("Enter at least two starting locations.");
       return;
     }
-
+    const request = new AbortController();
+    current.current = request;
     setBusy(true);
+    setInvalidId(null);
     setError("");
-    if (!options.keepResult) setResult(null);
-
+    setResult(null);
+    setStale(false);
     try {
-      setStatus("Locating everyone and checking travel times");
-      const custom = customQuery.trim();
       const response = await fetch("/api/meeting", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          people: rows,
-          venueType,
-          goal,
-          ...(custom ? { customQuery: custom } : {}),
-        }),
+        body: JSON.stringify({ people: rows, venueType, goal, customQuery: customQuery.trim() }),
+        signal: request.signal,
       });
-
-      const payload = (await response.json()) as MeetingApiResponse | MeetingApiError;
-      if (!response.ok) {
-        const apiError = "error" in payload ? payload.error : undefined;
-        throw new Error(apiError?.message || "Something went wrong. Try again.");
+      const payload = await response.json().catch(() => null);
+      if (request.signal.aborted) return;
+      if (!response.ok || !payload?.scored) {
+        setInvalidId(payload?.error?.personId ?? null);
+        setError(payload?.error?.message ?? "Search failed. Please try again.");
+        return;
       }
-
-      const success = payload as MeetingApiResponse;
-      setResult({ people: success.people, scored: success.scored });
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Something went wrong. Try again.");
+      setResult({ people: payload.people, scored: payload.scored });
+    } catch {
+      if (!request.signal.aborted) setError("Couldn’t reach the search service. Check your connection and retry.");
     } finally {
-      setBusy(false);
-      setStatus("");
+      if (request === current.current) {
+        setBusy(false);
+        current.current = null;
+      }
     }
   }
 
-  async function findSpot(): Promise<void> {
-    if (busy) return;
-    await runSearch(people);
-  }
-
-  // A map pin was dropped somewhere new: use its latitude/longitude as that
-  // person's location and search again. `resultIndex` is the person's position
-  // in the last result, which skips empty form rows.
-  async function movePerson(resultIndex: number, lat: number, lon: number): Promise<void> {
-    if (busy) return;
-    const filled = people.map((person, i) => (person.text.trim() ? i : -1)).filter((i) => i >= 0);
-    const formIndex = filled[resultIndex] ?? resultIndex;
-    if (formIndex < 0 || formIndex >= people.length) return;
-
-    setBusy(true);
-    setError("");
-    const label = (await reverseLabel(lat, lon)) ?? `Dropped pin (${formatCoords(lat, lon)})`;
-    const next = people.map((person, i) =>
-      i === formIndex ? { text: label, selected: { lat, lon, label } } : person
-    );
+  // The coordinates are authoritative. A late street name may only update the same pin.
+  function putPin(id: number, lat: number, lon: number) {
+    const label = `Dropped pin (${formatCoords(lat, lon)})`;
+    const next = people.map((p) => p.id === id ? { ...p, text: label, selected: { lat, lon, label } } : p);
+    invalidate();
     setPeople(next);
-    await runSearch(next, { keepResult: true });
-  }
-
-  // Exact-location marker dropped: use its lat/long for this person right away
-  // (so nothing waits on the network), then swap in the street address.
-  const setPersonLocation = (index: number, lat: number, lon: number): void => {
-    const pending = `Dropped pin (${formatCoords(lat, lon)})`;
-    setPeople((list) =>
-      list.map((person, i) =>
-        i === index ? { text: pending, selected: { lat, lon, label: pending } } : person
-      )
-    );
-    void reverseLabel(lat, lon).then((label) => {
-      if (!label) return;
-      setPeople((list) =>
-        list.map((person, i) =>
-          i === index && person.selected?.lat === lat && person.selected?.lon === lon
-            ? { text: label, selected: { lat, lon, label } }
-            : person
-        )
-      );
+    void reverseLabel(lat, lon).then((name) => {
+      if (!name) return;
+      setPeople((list) => list.map((p) =>
+        p.id === id && p.selected?.lat === lat && p.selected.lon === lon
+          ? { ...p, text: name, selected: { lat, lon, label: name } } : p));
     });
-  };
-
-  // Re-run the search with the current people, keeping the old result on screen.
-  async function refreshSearch(): Promise<void> {
-    if (busy) return;
-    await runSearch(people, { keepResult: true });
+    return next;
   }
 
-  // Live sessions: search an explicit list of people (the room keeps its own list).
-  async function searchPeople(list: PersonInput[]): Promise<void> {
-    if (busy) return;
-    await runSearch(list);
+  async function movePerson(index: number, lat: number, lon: number) {
+    const id = result?.people[index]?.id;
+    if (busy || id == null || !people.some((p) => p.id === id)) return;
+    await runSearch(putPin(id, lat, lon));
   }
-
-  const changeGoal = (nextGoal: Goal): void => setGoal(nextGoal);
 
   return {
-    people,
-    venueType,
-    customQuery,
-    goal,
-    busy,
-    status,
-    error,
-    result,
-    active,
-    ranked,
-    visible,
-    hasMore,
-    showMore,
-    setPerson,
-    addPerson,
-    removePerson,
-    setVenueType,
-    setCustomQuery,
-    changeGoal,
-    setActive,
-    findSpot,
-    searchPeople,
-    movePerson,
-    setPersonLocation,
-    refreshSearch,
-    selectSuggestion,
+    people, venueType, customQuery, goal, busy, error, invalidId, result, stale,
+    ...ranking, addPerson, removePerson, setVenueType, setCustomQuery, changeGoal, movePerson,
+    setPerson: (id: number, value: string) => updatePerson(id, value, null),
+    selectSuggestion: (id: number, s: AddressSelection) => updatePerson(id, s.label, s),
+    setPersonLocation: putPin,
+    findSpot: async () => { if (!busy) await runSearch(people); },
   };
 }

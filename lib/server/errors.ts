@@ -29,7 +29,11 @@ export function errorResponse(error: unknown, requestId: string) {
       body: {
         error: {
           code: "EXTERNAL_API_ERROR",
-          message: error.message,
+          message: error.status === 429
+            ? "The map service has reached its limit. Try again later."
+            : error.status === 504
+              ? "The map service took too long. Please retry."
+              : "The map service is temporarily unavailable. Please retry.",
           service: error.service,
           ...(error.upstreamStatus ? { upstreamStatus: error.upstreamStatus } : {}),
           requestId,

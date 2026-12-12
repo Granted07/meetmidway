@@ -8,10 +8,11 @@ import { MAX_NAME_LENGTH, cleanName, storeName } from "../lib/live/api";
 type NameGateProps = {
   onSubmit: (name: string) => void | Promise<void>;
   error?: string;
+  host?: boolean;
 };
 
 // Asks for a display name once and stores it as "mm-name".
-export default function NameGate({ onSubmit, error = "" }: NameGateProps) {
+export default function NameGate({ onSubmit, error = "", host = false }: NameGateProps) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const ready = cleanName(name).length > 0;
@@ -31,7 +32,6 @@ export default function NameGate({ onSubmit, error = "" }: NameGateProps) {
 
   return (
     <main className="join">
-      <h1 className="sr-only">Your name</h1>
       <motion.form
         className="join-card"
         style={{ "--c": "var(--ink)" } as CSSProperties}
@@ -40,7 +40,11 @@ export default function NameGate({ onSubmit, error = "" }: NameGateProps) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
       >
+        <h1>{host ? "Start a session" : "Join the group"}</h1>
+        <p className="hint">{host ? "Invite friends with a code, then choose where to meet." : "Everyone in this room will see your name."} You’ll choose which starting point to share.</p>
+        <label className="field-label" htmlFor="display-name">Your name</label>
         <input
+          id="display-name"
           aria-label="Your name"
           placeholder="Your name"
           maxLength={MAX_NAME_LENGTH}
@@ -52,7 +56,7 @@ export default function NameGate({ onSubmit, error = "" }: NameGateProps) {
         />
         {error && <p className="error">{error}</p>}
         <button type="submit" className="btn-solid" disabled={!ready || busy}>
-          Continue
+          {busy ? "Connecting…" : host ? "Create session" : "Join session"}
           <svg viewBox="0 0 24 24" className="btn-icon" aria-hidden="true">
             <path d="M5 12h14M13 6l6 6-6 6" />
           </svg>

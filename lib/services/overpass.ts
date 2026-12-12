@@ -1,22 +1,32 @@
 import type { AmenityValue, Point, Venue } from "../types";
+import { VENUE_POOL_SIZE } from "../constants";
 import { distanceMeters } from "../geo/geometry";
 import { fetchJsonWithTimeout, type UpstreamHttpError } from "../server/fetch";
 import { ExternalApiError } from "../server/errors";
 
+const tags: Record<AmenityValue, string> = {
+  cafe: '["amenity"="cafe"]',
+  restaurant: '["amenity"="restaurant"]',
+  pub: '["amenity"~"^(pub|bar)$"]',
+  club: '["amenity"="nightclub"]',
+  park: '["leisure"="park"]',
+};
+
 export async function fetchVenues(seed: Point, amenities: AmenityValue): Promise<Venue[]> {
   for (const radius of [1500, 4000, 10000]) {
     const query =
-      `[out:json][timeout:20];` +
-      `nwr["amenity"~"^(${amenities})$"]["name"](around:${radius},${seed.lat},${seed.lon});` +
+      `[out:json][timeout:10];` +
+      `nwr${tags[amenities]}["name"](around:${radius},${seed.lat},${seed.lon});` +
       `out center 80;`;
 
     let data: unknown;
     try {
       const fetched = await fetchJsonWithTimeout(
         "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query),
-        { timeoutMs: 25_000 }
+        { timeoutMs: 12_000 }
       );
       data = fetched.data;
+      if (!Array.isArray((data as { elements?: unknown })?.elements)) throw new Error("Invalid venue data");
     } catch (error) {
       if (error instanceof Error && error.message === "REQUEST_TIMEOUT") {
         throw new ExternalApiError("Overpass timed out while searching for venues.", "Overpass", 504);
@@ -52,7 +62,7 @@ export async function fetchVenues(seed: Point, amenities: AmenityValue): Promise
       .map((venue) => ({ ...venue, away: distanceMeters(seed, venue) }))
       .sort((a, b) => a.away - b.away);
 
-    if (venues.length >= 6 || radius === 10000) return venues.slice(0, 12);
+    if (venues.length >= 6 || radius === 10000) return venues.slice(0, VENUE_POOL_SIZE);
   }
 
   return [];

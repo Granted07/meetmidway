@@ -1,6 +1,6 @@
 import type { Point } from "../types";
 import { extractUpstreamMessage, USER_AGENT } from "../server/fetch";
-import { ExternalApiError } from "../server/errors";
+import { AppError, ExternalApiError } from "../server/errors";
 
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,7 +54,7 @@ export async function geocode(query: string): Promise<Point & { label: string }>
 
   const places = data as Array<{ lat: string; lon: string; display_name: string }>;
   if (!Array.isArray(places) || places.length === 0) {
-    throw new Error(`Couldn't find "${query}". Try adding the city or a landmark.`);
+    throw new AppError(`Couldn't find "${query}". Try adding the city or a landmark.`, "ADDRESS_NOT_FOUND", 422);
   }
 
   return {

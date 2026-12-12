@@ -24,10 +24,11 @@ import { useRoadRoutes } from "../hooks/useRoadRoutes";
 import { COLORS } from "../lib/constants";
 import { formatCoords } from "../lib/geo/coords";
 import type { SessionSettings } from "../lib/live/api";
+import { sharedLocation } from "../lib/live/location";
 import { inviteUrl } from "../lib/session";
-import type { AddressSelection, AmenityValue, Goal, Suggestion } from "../lib/types";
+import type { AddressSelection, AmenityValue, Goal } from "../lib/types";
 
-type SessionRoomProps = { code: string };
+type SessionRoomProps = { code: string; customAvailable: boolean };
 
 const GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const LEVELS: Record<string, number> = { idle: 0, typed: 1, set: 2 };
@@ -64,12 +65,17 @@ const Notice = ({ tag, detail }: { tag: string; detail?: string }): ReactElement
   </main>
 );
 
-export default function SessionRoom({ code }: SessionRoomProps) {
+export default function SessionRoom({ code, customAvailable }: SessionRoomProps) {
   const router = useRouter();
   const live = useLiveSession(code);
   const device = useDeviceLocation();
   const { session, participants, presence, userId, isHost, state } = live;
 
+  const [exact, setExact] = useState(false);
+  const [pendingPin, setPendingPin] = useState<AddressSelection | null>(null);
+  const addressVersion = useRef(0);
+  const shared = useRef(false);
+  const alert = useRef<HTMLParagraphElement>(null);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState("");
@@ -83,10 +89,16 @@ export default function SessionRoom({ code }: SessionRoomProps) {
   const saveTimer = useRef<number | undefined>(undefined);
 
   const me = participants.find((person) => person.user_id === userId) ?? null;
-  const inRoom = state === "ready" || state === "ended";
+  const inRoom = state === "ready";
   const ended = state === "ended";
-  const result = session?.result ?? null;
-  const busy = requesting || session?.status === "searching";
+  const busy = requesting || (session?.status === "searching" && !live.timedOut);
+  const editingQuery = isHost && normalizeQuery(draft) !== session?.custom_query;
+  const result = !ended && !busy && !editingQuery && !live.saving && session?.status === "done"
+    ? session.result : null;
+  const shownError = note || session?.last_error || "";
+  useEffect(() => {
+    if (shownError) alert.current?.scrollIntoView({ block: "center" });
+  }, [shownError]);
   const { ranked, visible, hasMore, showMore, active, setActive } = useRankedResults(
     result?.scored ?? null,
     session?.goal ?? "fair"
@@ -102,6 +114,7 @@ export default function SessionRoom({ code }: SessionRoomProps) {
   useEffect(() => {
     if (!seeded.current.text && me) {
       seeded.current.text = true;
+      shared.current = me.lat !== null;
       setText(me.label ?? "");
     }
   }, [me]);
@@ -161,7 +174,7 @@ export default function SessionRoom({ code }: SessionRoomProps) {
       setCopied(kind);
       window.setTimeout(() => setCopied(null), 1400);
     } catch {
-      // Clipboard blocked: nothing to do.
+      setNote("Couldn’t copy. Share the five-character code above.");
     }
   };
 
@@ -169,37 +182,56 @@ export default function SessionRoom({ code }: SessionRoomProps) {
     void navigator.share({ url: inviteUrl(code) }).catch(() => undefined);
   };
 
-  // My address: written only when a suggestion is picked or located (or cleared).
-  const saveLocation = async (location: AddressSelection | null): Promise<void> => {
-    setNote("");
-    try {
-      await live.setMyLocation(location);
-    } catch (caught) {
-      setNote(errorText(caught, "Couldn't save your address. Try again."));
-    }
+  // Selection stays local until Share. Editing a shared pin withdraws it immediately.
+  const withdraw = () => {
+    if (!shared.current) return;
+    shared.current = false;
+    void live.setMyLocation(null).catch(() => {
+      shared.current = true;
+      setNote("Your old pin may still be shared. Retry clearing it.");
+    });
   };
 
-  const changeText = (value: string): void => {
+  const changeText = (value: string) => {
+    addressVersion.current++;
+    withdraw();
+    setPendingPin(null);
     setText(value);
     setNote("");
     live.setTyping(value.trim() !== "");
-    if (!value.trim() && me?.lat != null) void saveLocation(null);
   };
 
-  const pick = (suggestion: Suggestion): void => {
-    setText(suggestion.label);
+  const pick = (point: AddressSelection) => {
+    changeText(point.label);
     live.setTyping(false);
-    void saveLocation({ lat: suggestion.lat, lon: suggestion.lon, label: suggestion.label });
+    setPendingPin(point);
+  };
+
+  const sharePin = async () => {
+    if (!pendingPin || live.saving) return;
+    const version = addressVersion.current;
+    const location = sharedLocation(pendingPin, exact);
+    shared.current = true;
+    setNote("");
+    try {
+      await live.setMyLocation(location);
+      if (version === addressVersion.current) {
+        setText(location.label.slice(0, 200));
+        setPendingPin(null);
+        setExact(false);
+      }
+    } catch (caught) {
+      setNote(errorText(caught, "Couldn’t save your starting point. Retry sharing."));
+    }
   };
 
   const locateMe = async (): Promise<LocateOutcome> => {
+    const version = ++addressVersion.current;
     const outcome = await device.locate();
-    if (!outcome.ok) return outcome;
-    const { lat, lon } = outcome.coords;
-    const label = outcome.label ?? `My location (${formatCoords(lat, lon)})`;
-    setText(label);
-    live.setTyping(false);
-    await saveLocation({ lat, lon, label });
+    if (outcome.ok && version === addressVersion.current) {
+      const { lat, lon } = outcome.coords;
+      pick({ lat, lon, label: outcome.label ?? `My location (${formatCoords(lat, lon)})` });
+    }
     return outcome;
   };
 
@@ -232,7 +264,11 @@ export default function SessionRoom({ code }: SessionRoomProps) {
   };
 
   const find = async (): Promise<void> => {
-    if (!isHost || ended || busy || !session) return;
+    if (!isHost || ended || busy || live.saving || !session) return;
+    if (pendingPin) {
+      setNote("Share your starting point first, or clear it to search without yourself.");
+      return;
+    }
     if (text.trim() !== "" && text !== me?.label) {
       setNote("Pick your address from the list first.");
       return;
@@ -248,8 +284,7 @@ export default function SessionRoom({ code }: SessionRoomProps) {
       // A custom query still waiting to be saved must reach the server first.
       window.clearTimeout(saveTimer.current);
       const wanted = normalizeQuery(draft);
-      if (wanted !== session.custom_query) await live.setSettings({ custom_query: wanted });
-      await live.search();
+      await live.search(wanted);
     } catch (caught) {
       setNote(errorText(caught, "Search failed. Try again."));
     } finally {
@@ -281,9 +316,9 @@ export default function SessionRoom({ code }: SessionRoomProps) {
   if (state === "full") return <Notice tag="Session full" />;
   if (state === "error") return <Notice tag="Error" detail={live.error} />;
 
+  if (ended) return <Notice tag="Session ended" />;
   const phase = busy ? "busy" : result ? "done" : "idle";
-  const shownError = note || session?.last_error || "";
-  const readOnly = !isHost || ended || busy;
+  const readOnly = !isHost || busy;
   const scene = participants.map((person) => ({
     color: COLORS[person.color_index % COLORS.length],
     filled: person.lat !== null,
@@ -298,7 +333,7 @@ export default function SessionRoom({ code }: SessionRoomProps) {
           <section className="panel">
             <div className="room-code">
               <div className="room-head">
-                <span className="tag">{ended ? "Ended" : isHost ? "Host" : "Guest"}</span>
+                <span className="tag">{isHost ? "Host" : "Guest"}</span>
               </div>
               <div className="code-cells" ref={codeRef} role="img" aria-label={`Session code ${code}`}>
                 {code.split("").map((char, index) => (
@@ -307,67 +342,66 @@ export default function SessionRoom({ code }: SessionRoomProps) {
                   </span>
                 ))}
               </div>
-              {ended ? (
-                <Link href="/" className="btn-solid">
-                  Home
-                </Link>
-              ) : (
-                <div className="room-actions">
-                  <button
-                    type="button"
-                    className="room-action"
-                    data-done={copied === "code"}
-                    onClick={() => void copy("code")}
-                  >
+              <div className="room-actions">
+                <button
+                  type="button"
+                  className="room-action"
+                  data-done={copied === "code"}
+                  onClick={() => void copy("code")}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {copied === "code" ? (
+                      <path d="M5 12l5 5 9-10" />
+                    ) : (
+                      <path d="M9 9h11v11H9zM5 15V5h10" />
+                    )}
+                  </svg>
+                  {copied === "code" ? "Copied" : "Code"}
+                </button>
+                <button
+                  type="button"
+                  className="room-action"
+                  data-done={copied === "link"}
+                  onClick={() => void copy("link")}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {copied === "link" ? (
+                      <path d="M5 12l5 5 9-10" />
+                    ) : (
+                      <path d="M10 14l4-4M8.5 11.5l-2 2a3.5 3.5 0 0 0 5 5l2-2M15.5 12.5l2-2a3.5 3.5 0 0 0-5-5l-2 2" />
+                    )}
+                  </svg>
+                  {copied === "link" ? "Copied" : "Link"}
+                </button>
+                {canShare && (
+                  <button type="button" className="room-action" onClick={share}>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      {copied === "code" ? (
-                        <path d="M5 12l5 5 9-10" />
-                      ) : (
-                        <path d="M9 9h11v11H9zM5 15V5h10" />
-                      )}
+                      <path d="M12 15V4M7 9l5-5 5 5M5 14v6h14v-6" />
                     </svg>
-                    {copied === "code" ? "Copied" : "Code"}
+                    Share
                   </button>
-                  <button
-                    type="button"
-                    className="room-action"
-                    data-done={copied === "link"}
-                    onClick={() => void copy("link")}
-                  >
+                )}
+                {isHost ? (
+                  <button type="button" className="room-action" onClick={() => void endNow()}>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      {copied === "link" ? (
-                        <path d="M5 12l5 5 9-10" />
-                      ) : (
-                        <path d="M10 14l4-4M8.5 11.5l-2 2a3.5 3.5 0 0 0 5 5l2-2M15.5 12.5l2-2a3.5 3.5 0 0 0-5-5l-2 2" />
-                      )}
+                      <path d="M6 6l12 12M18 6L6 18" />
                     </svg>
-                    {copied === "link" ? "Copied" : "Link"}
+                    End
                   </button>
-                  {canShare && (
-                    <button type="button" className="room-action" onClick={share}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M12 15V4M7 9l5-5 5 5M5 14v6h14v-6" />
-                      </svg>
-                      Share
-                    </button>
-                  )}
-                  {isHost ? (
-                    <button type="button" className="room-action" onClick={() => void endNow()}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M6 6l12 12M18 6L6 18" />
-                      </svg>
-                      End
-                    </button>
-                  ) : (
-                    <button type="button" className="room-action" onClick={() => void leaveNow()}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9" />
-                      </svg>
-                      Leave
-                    </button>
-                  )}
-                </div>
-              )}
+                ) : (
+                  <button type="button" className="room-action" onClick={() => void leaveNow()}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9" />
+                    </svg>
+                    Leave
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="share-note hint">
+              <p>Everyone in this room can see your shared pin. Choose a nearby landmark or share a rounded area. Editing or clearing your pin removes it from the room.</p>
+              {!isHost && <span>Your host will search once two or more people are ready.</span>}
             </div>
 
             <ul className="stops" data-busy={busy}>
@@ -376,9 +410,9 @@ export default function SessionRoom({ code }: SessionRoomProps) {
                   const color = COLORS[person.color_index % COLORS.length];
                   const next = COLORS[(person.color_index + 1) % COLORS.length];
                   const located = person.lat !== null && person.lon !== null;
-                  const editable = person.user_id === userId && !ended;
+                  const editable = person.user_id === userId;
                   const typing =
-                    !ended && person.user_id !== userId && !!presence[person.user_id]?.typing;
+                    person.user_id !== userId && !!presence[person.user_id]?.typing;
                   const status = typing ? "typing" : located ? "ready" : "waiting";
                   const rowState = editable
                     ? text.trim() === ""
@@ -410,8 +444,9 @@ export default function SessionRoom({ code }: SessionRoomProps) {
                       {editable ? (
                         <AddressInput
                           index={index}
+                          label={`${person.display_name} (you)`}
                           value={text}
-                          selectedLabel={located ? person.label : null}
+                          selectedLabel={pendingPin?.label ?? (located ? person.label : null)}
                           bias={device.coords}
                           nearbyOrigin={device.coords}
                           region={device.region}
@@ -453,7 +488,27 @@ export default function SessionRoom({ code }: SessionRoomProps) {
               </AnimatePresence>
             </ul>
 
+            <div className="share-note hint">
+              {pendingPin && <>
+                <label>
+                  <input type="checkbox" checked={exact} disabled={live.saving}
+                    onChange={(event) => setExact(event.target.checked)} />
+                  Share the exact pin and address
+                </label>
+                {!exact && <span>Rounded to 0.01° before sharing. Travel times will be approximate.</span>}
+                <button type="button" className="btn-solid" disabled={live.saving} onClick={() => void sharePin()}>
+                  {exact ? "Share exact pin" : "Share approximate area"}
+                </button>
+              </>}
+              <span role="status">{live.saving ? "Saving changes…" : pendingPin ? "Not shared yet" :
+                me?.lat != null && text === me.label ? "Shared with the room" :
+                text.trim() ? "Choose a suggestion to share a pin." : "No pin selected"}</span>
+              {(text || me?.lat != null) && <button type="button" className="text-action"
+                disabled={live.saving} onClick={() => changeText("")}>Clear my location</button>}
+            </div>
+
             <OptionsBar
+              customAvailable={customAvailable}
               venueType={session?.venue_type ?? "cafe"}
               goal={session?.goal ?? "fair"}
               customQuery={isHost ? draft : (session?.custom_query ?? "")}
@@ -464,11 +519,13 @@ export default function SessionRoom({ code }: SessionRoomProps) {
               readOnly={readOnly}
             />
 
-            {isHost && !ended && <FindButton busy={busy} onClick={() => void find()} />}
+            {live.timedOut && <p role="status" className="hint">Search interrupted. The host can retry now.</p>}
+            {isHost && <FindButton disabled={live.saving} busy={busy} onClick={() => void find()} />}
 
             <AnimatePresence>
               {shownError && (
                 <motion.p
+                  ref={alert}
                   key={shownError}
                   className="error"
                   role="alert"
@@ -497,6 +554,9 @@ export default function SessionRoom({ code }: SessionRoomProps) {
                 people={result.people}
                 active={active}
                 setActive={setActive}
+                goal={session?.goal ?? "fair"}
+                routeError={roadRoutes.failed}
+                retry={roadRoutes.retry}
                 routesPending={roadRoutes.pending}
                 onHover={setHovered}
               />

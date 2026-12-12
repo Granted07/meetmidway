@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RoadRoute, SearchResult, ScoredVenue } from "../lib/types";
 
-type RouteCacheValue = RoadRoute | "failed";
+type RouteCacheValue = RoadRoute;
 
 const routeSessionCache = new Map<string, RouteCacheValue>();
 const ROUTE_SESSION_CACHE_MAX = 500;
@@ -36,11 +36,14 @@ export function useRoadRoutes(
   target: ScoredVenue | null
 ) {
   const [routes, setRoutes] = useState<Array<RoadRoute | null>>([]);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const requestVersionRef = useRef(0);
 
   useEffect(() => {
+    setFailed(false);
     controllerRef.current?.abort();
     const version = ++requestVersionRef.current;
     const controller = new AbortController();
@@ -52,7 +55,7 @@ export function useRoadRoutes(
       return;
     }
 
-    setRoutes(new Array<RoadRoute | null>(result.people.length).fill(null));
+    setRoutes(result.people.map(() => null));
 
     let cancelled = false;
     setPending(true);
@@ -65,7 +68,6 @@ export function useRoadRoutes(
         const key = routeKey(person.lat, person.lon, target.lat, target.lon);
         const cached = routeSessionCache.get(key);
 
-        if (cached === "failed") continue;
         if (cached) {
           setRoutes((current) => {
             const next = [...current];
@@ -98,7 +100,7 @@ export function useRoadRoutes(
           }
         } catch {
           if (!cancelled && version === requestVersionRef.current) {
-            setCachedRoute(key, "failed");
+            setFailed(true);
           }
         }
       }
@@ -112,9 +114,9 @@ export function useRoadRoutes(
       cancelled = true;
       controller.abort();
     };
-  }, [result, target?.lat, target?.lon]);
+  }, [result, target?.lat, target?.lon, attempt]);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  return { routes, pending };
+  return { routes, pending, failed, retry: () => setAttempt((n) => n + 1) };
 }

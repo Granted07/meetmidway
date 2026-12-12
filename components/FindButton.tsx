@@ -7,12 +7,13 @@ import Magnetic from "./Magnetic";
 
 type FindButtonProps = {
   busy: boolean;
+  disabled?: boolean;
   onClick: () => void;
 };
 
 type Ripple = { id: number; x: number; y: number };
 
-export default function FindButton({ busy, onClick }: FindButtonProps) {
+export default function FindButton({ busy, disabled, onClick }: FindButtonProps) {
   const [ripples, setRipples] = useState<Ripple[]>([]);
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>): void => {
@@ -38,7 +39,7 @@ export default function FindButton({ busy, onClick }: FindButtonProps) {
           className="go"
           data-busy={busy}
           onClick={handleClick}
-          disabled={busy}
+          disabled={busy || disabled}
           aria-busy={busy}
           whileTap={{ scale: 0.97 }}
           transition={{ type: "spring", stiffness: 500, damping: 26 }}

@@ -4,11 +4,6 @@ import type { Goal, ScoredVenue, Venue } from "../types";
 const PRIOR_MEAN = 4.2;
 const PRIOR_WEIGHT = 30;
 
-// Venues this close to the best travel result are "close enough" and get
-// ranked by rating instead of by raw travel time.
-const TRAVEL_TOLERANCE_RATIO = 0.25;
-const TRAVEL_TOLERANCE_SECONDS = 300;
-
 export function qualityScore(venue: { rating?: number; ratingCount?: number }): number | null {
   if (typeof venue.rating !== "number" || !venue.ratingCount) return null;
   const count = venue.ratingCount;
@@ -53,24 +48,11 @@ export function scoreVenues(
 
 export function sortVenues(scored: ScoredVenue[], goal: Goal): ScoredVenue[] {
   const key = goal === "total" ? "total" : "longest";
-  const byTravel = (a: ScoredVenue, b: ScoredVenue): number =>
-    a[key] - b[key] || a.total - b.total;
-
-  const sorted = [...scored].sort(byTravel);
-  if (sorted.length === 0) return sorted;
-
-  // For "total" the slack scales with group size (one slack per person).
-  const slack = TRAVEL_TOLERANCE_SECONDS * (key === "total" ? sorted[0].times.length : 1);
-  const limit = sorted[0][key] * (1 + TRAVEL_TOLERANCE_RATIO) + slack;
-
-  const close = sorted.filter((venue) => venue[key] <= limit);
-  const far = sorted.filter((venue) => venue[key] > limit);
-
-  // Close enough: best-reviewed first, unrated last, ties broken by travel.
-  close.sort(
-    (a, b) =>
-      (qualityScore(b) ?? -1) - (qualityScore(a) ?? -1) || byTravel(a, b)
+  const secondary = goal === "total" ? "longest" : "total";
+  // A rating may break a tie, but cannot make a slower trip win.
+  return [...scored].sort((a, b) =>
+    a[key] - b[key] ||
+    a[secondary] - b[secondary] ||
+    (qualityScore(b) ?? -1) - (qualityScore(a) ?? -1)
   );
-
-  return [...close, ...far];
 }

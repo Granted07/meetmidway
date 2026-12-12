@@ -2,9 +2,10 @@ import type { CSSProperties, PointerEvent } from "react";
 import AnimatedNumber from "./AnimatedNumber";
 import { COLORS, RESULTS_PAGE_SIZE } from "../lib/constants";
 import { formatCount, formatKm, formatMinutes, formatRating } from "../lib/format";
-import type { LocatedPerson, ScoredVenue } from "../lib/types";
+import type { Goal, LocatedPerson, ScoredVenue } from "../lib/types";
 
 type ResultCardProps = {
+  goal: Goal;
   venue: ScoredVenue;
   index: number;
   active: boolean;
@@ -15,6 +16,7 @@ type ResultCardProps = {
 };
 
 export default function ResultCard({
+  goal,
   venue,
   index,
   active,
@@ -85,12 +87,13 @@ export default function ResultCard({
               </span>
             )}
           </span>
-          <span className="peak" title="Longest trip">
+          <span className="peak">
             <AnimatedNumber
-              value={formatMinutes(venue.longest)}
+              value={formatMinutes(goal === "total" ? venue.total : venue.longest)}
               delay={stagger * 120 + 250}
             />
-            <sup>′</sup>
+            <span> min</span>
+            <small>{goal === "total" ? "combined" : "longest"}</small>
           </span>
         </div>
 
@@ -111,6 +114,7 @@ export default function ResultCard({
                 }
               >
                 <span className="row-dot" />
+                <span className="traveller">{person.id == null ? person.label : `Person ${person.colorIndex + 1}`}</span>
                 <span className="row-bar">
                   <span className="row-fill" />
                 </span>
@@ -119,7 +123,7 @@ export default function ResultCard({
                     value={formatMinutes(time)}
                     delay={stagger * 120 + personIndex * 70 + 250}
                   />
-                  ′
+                  {" min"}
                   <span className="row-km">{formatKm(venue.distances[personIndex] ?? 0)}</span>
                 </span>
               </div>

@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { geocode, sleep } from "../../../lib/services/nominatim";
 import { runMeetingPipeline } from "../../../lib/services/meetingPipeline";
 import { AppError, ExternalApiError, errorResponse } from "../../../lib/server/errors";
+import { meetingIpLimit } from "../../../lib/server/guards";
 import { logger } from "../../../lib/server/logger";
-import type { AmenityValue, Goal, LocatedPerson } from "../../../lib/types";
+import type { AmenityValue, LocatedPerson } from "../../../lib/types";
 
 const AMENITIES: AmenityValue[] = ["cafe", "restaurant", "park", "pub", "club"];
 
@@ -12,7 +13,10 @@ export async function POST(request: NextRequest) {
   const requestId = request.headers.get("x-request-id") || randomUUID();
   const startedAt = Date.now();
 
+  let personId: number | undefined;
   try {
+    const visitorIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    if (!meetingIpLimit.allow(visitorIp)) throw new AppError("Wait a minute before searching again.", "RATE_LIMITED", 429);
     let body: {
       people?: unknown;
       venueType?: unknown;
@@ -26,15 +30,17 @@ export async function POST(request: NextRequest) {
       throw new AppError("Request body must be valid JSON.", "VALIDATION_ERROR", 400);
     }
 
-    if (!Array.isArray(body.people)) {
+    if (!Array.isArray(body?.people) || body.people.length > 8) {
       throw new AppError("People locations are required.", "VALIDATION_ERROR", 400);
     }
 
     const people = body.people
-      .map((row, colorIndex) => {
+      .map((row, index) => {
+        const colorIndex = Number.isInteger(row?.colorIndex) && row.colorIndex >= 0 && row.colorIndex < 8 ? row.colorIndex : index;
+        const id = Number.isSafeInteger(row?.id) && row.id >= 0 ? row.id : index;
         if (typeof row === "string") {
           const query = row.trim();
-          return query ? { query, colorIndex, selected: null } : null;
+          return query ? { id, query, colorIndex, selected: null } : null;
         }
 
         if (!row || typeof row !== "object") return null;
@@ -54,9 +60,10 @@ export async function POST(request: NextRequest) {
           ? { lat, lon, label }
           : null;
 
-        return { query, colorIndex, selected };
+        return { id, query, colorIndex, selected };
       })
       .filter((row): row is {
+        id: number;
         query: string;
         colorIndex: number;
         selected: { lat: number; lon: number; label: string } | null;
@@ -67,7 +74,12 @@ export async function POST(request: NextRequest) {
       throw new AppError("Add at least two locations.", "VALIDATION_ERROR", 400);
     }
 
-        const customQuery =
+    if (new Set(people.map((p) => p.id)).size !== people.length ||
+        new Set(people.map((p) => p.colorIndex)).size !== people.length) {
+      throw new AppError("Each person needs a unique slot.", "VALIDATION_ERROR", 400);
+    }
+
+    const customQuery =
       typeof body.customQuery === "string" ? body.customQuery.trim().replace(/\s+/g, " ") : "";
     if (customQuery && (customQuery.length < 2 || customQuery.length > 80)) {
       throw new AppError("Custom search must be 2 to 80 characters.", "VALIDATION_ERROR", 400);
@@ -103,6 +115,7 @@ export async function POST(request: NextRequest) {
           personCount: people.length,
         });
         located.push({
+          id: person.id,
           lat: person.selected.lat,
           lon: person.selected.lon,
           label: person.selected.label,
@@ -116,14 +129,14 @@ export async function POST(request: NextRequest) {
         index: index + 1,
         personCount: people.length,
       });
+      personId = person.id;
       const place = await geocode(person.query);
-      located.push({ ...place, colorIndex: person.colorIndex });
+      personId = undefined;
+      located.push({ ...place, id: person.id, colorIndex: person.colorIndex });
 
       if (index < people.length - 1) await sleep(1100);
     }
 
-    const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-    const visitorIp = forwardedIp || "local";
     const scored = await runMeetingPipeline({
       people: located,
       venueType,
@@ -147,7 +160,7 @@ export async function POST(request: NextRequest) {
       requestId,
       durationMs: Date.now() - startedAt,
       errorName: error instanceof Error ? error.name : "UnknownError",
-      errorMessage: error instanceof Error ? error.message : String(error),
+      code: result.body.error.code,
       ...(error instanceof ExternalApiError
         ? {
             service: error.service,
@@ -157,7 +170,7 @@ export async function POST(request: NextRequest) {
       status: result.status,
     });
 
-    return NextResponse.json(result.body, {
+    return NextResponse.json({ error: { ...result.body.error, personId } }, {
       status: result.status,
       headers: { "x-request-id": requestId },
     });

@@ -1,5 +1,7 @@
 "use client";
 
+import { visibleFrames } from "../lib/client/frames";
+
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
@@ -117,11 +119,10 @@ export default function MeetScene({ nodes, busy }: MeetSceneProps) {
     const color = new THREE.Color();
     let join = 0;
     let last = performance.now();
-    let raf = 0;
+
 
     const frame = (now: number): void => {
-      raf = requestAnimationFrame(frame);
-      if (document.hidden) return;
+
 
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -178,10 +179,10 @@ export default function MeetScene({ nodes, busy }: MeetSceneProps) {
 
       renderer.render(scene, camera);
     };
-    raf = requestAnimationFrame(frame);
+    const stop = visibleFrames(mount, frame);
 
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       observer.disconnect();
       window.removeEventListener("pointermove", onMove);
       scene.traverse((object) => {

@@ -16,6 +16,8 @@ export type LiveSession = {
   status: SessionStatus;
   result: SearchResult | null;
   result_at: string | null;
+  revision: number;
+  search_until: string | null;
   last_error: string | null;
   created_at: string;
   expires_at: string;
@@ -89,7 +91,7 @@ export const storeName = (name: string): void => {
 
 export const createSession = async (name: string): Promise<string> => {
   await ensureSignedIn();
-  const { data, error } = await getSupabase().rpc("create_session", { p_name: cleanName(name) });
+  const { data, error } = await getSupabase().rpc("mm_enter_room", { p_name: cleanName(name) });
   if (error) throw toLiveError(error);
   if (typeof data !== "string") throw new LiveError("unknown", "Couldn't create a session.");
   return data;
@@ -98,7 +100,7 @@ export const createSession = async (name: string): Promise<string> => {
 // Returns the session id. The RPC returns null for unknown, expired or ended codes.
 export const joinSession = async (code: string, name: string): Promise<string> => {
   await ensureSignedIn();
-  const { data, error } = await getSupabase().rpc("join_session", {
+  const { data, error } = await getSupabase().rpc("mm_enter_room", {
     p_code: code,
     p_name: cleanName(name),
   });
@@ -137,17 +139,19 @@ export const fetchRoom = async (
 
 export const leave = async (sessionId: string): Promise<void> => {
   const userId = await ensureSignedIn();
-  const { error } = await getSupabase()
+  const { data, error } = await getSupabase()
     .from("participants")
     .delete()
     .eq("session_id", sessionId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("user_id");
   if (error) throw toLiveError(error);
+  if (!data?.length) throw new LiveError("not_allowed", "The room changed. Reload and try again.");
 };
 
 export const endSession = async (code: string): Promise<void> => {
   await ensureSignedIn();
-  const { error } = await getSupabase().rpc("end_session", { p_code: code });
+  const { error } = await getSupabase().rpc("mm_end_room", { p_code: code });
   if (error) throw toLiveError(error);
 };
 
@@ -157,7 +161,7 @@ export const updateMyLocation = async (
   location: AddressSelection | null
 ): Promise<void> => {
   const userId = await ensureSignedIn();
-  const { error } = await getSupabase()
+  const { data, error } = await getSupabase()
     .from("participants")
     .update({
       lat: location?.lat ?? null,
@@ -165,26 +169,28 @@ export const updateMyLocation = async (
       label: location?.label.slice(0, 200) ?? null,
     })
     .eq("session_id", sessionId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("user_id");
   if (error) throw toLiveError(error);
+  if (!data?.length) throw new LiveError("not_allowed", "The room changed. Reload and try again.");
 };
 
 // RLS turns a blocked update (not the host, or a search is running) into zero rows.
 export const updateSettings = async (
   sessionId: string,
-  settings: SessionSettings
-): Promise<void> => {
+  settings: SessionSettings,
+  expectedRevision?: number
+): Promise<number> => {
   await ensureSignedIn();
-  const { data, error } = await getSupabase()
-    .from("sessions")
-    .update(settings)
-    .eq("id", sessionId)
-    .select("id");
+  const write = getSupabase().from("sessions").update(settings).eq("id", sessionId);
+  if (expectedRevision !== undefined) write.eq("revision", expectedRevision);
+  const { data, error } = await write.select("revision");
   if (error) throw toLiveError(error);
-  if (!data?.length) throw new LiveError("not_allowed", "Settings can't be changed right now.");
+  if (!data?.length) throw new LiveError("not_allowed", "The room changed. Refresh and try again.");
+  return data[0].revision;
 };
 
-export const requestSearch = async (code: string): Promise<void> => {
+export const requestSearch = async (code: string, revision: number): Promise<void> => {
   await ensureSignedIn();
   const { data } = await getSupabase().auth.getSession();
   const token = data.session?.access_token;
@@ -192,7 +198,8 @@ export const requestSearch = async (code: string): Promise<void> => {
 
   const response = await fetch(`/api/sessions/${encodeURIComponent(code)}/search`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ revision }),
   });
   if (response.ok) return;
 

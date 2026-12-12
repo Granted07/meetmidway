@@ -64,7 +64,7 @@ export function useLeafletMap({
   const [moving, setMoving] = useState(false);
   const editRef = useRef<EditPin | null>(edit);
   editRef.current = edit;
-  const suppressUntil = useRef(0);
+  const positioning = useRef(false);
   const onEditMoveRef = useRef(onEditMove);
   onEditMoveRef.current = onEditMove;
 
@@ -75,7 +75,9 @@ export function useLeafletMap({
   const lastActive = useRef(-1);
   const animatedRoutes = useRef<Set<number>>(new Set());
 
+  const enabled = !!result || !!edit;
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     void import("leaflet").then((module) => {
@@ -104,10 +106,11 @@ export function useLeafletMap({
         mapRef.current.remove();
         mapRef.current = null;
         layerRef.current = null;
+        setReady(false);
         leafletRef.current = null;
       }
     };
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
     const leaflet = leafletRef.current;
@@ -226,9 +229,9 @@ export function useLeafletMap({
             personIndex * 90,
             newResult
           ),
-          draggable: true,
+          draggable: !!onMoveRef.current,
           zIndexOffset: 500,
-          title: "Drag to move this starting point",
+          title: onMoveRef.current ? "Drag to move this starting point" : person.label,
         })
         .bindTooltip(tooltip(person.label.split(",").slice(0, 2).join(",")))
         .addTo(layer);
@@ -275,7 +278,7 @@ export function useLeafletMap({
         .addTo(layer);
       venueMarkers.current[index] = marker;
     });
-  }, [result, ranked, active, setActive, routes]);
+  }, [ready, result, ranked, active, setActive, routes]);
 
   // Card hover lights up the matching pin (class toggle, no redraw).
   useEffect(() => {
@@ -298,7 +301,7 @@ export function useLeafletMap({
       setMoving(false);
       const current = editRef.current;
       // Ignore the map's own fly-to when a marker opens or its point changes.
-      if (!current || Date.now() < suppressUntil.current) return;
+      if (!current || positioning.current) return;
       const centre = map.getCenter().wrap();
       if (Math.abs(centre.lat - current.lat) < 2e-6 && Math.abs(centre.lng - current.lon) < 2e-6) return;
       onEditMoveRef.current?.(centre.lat, centre.lng);
@@ -321,10 +324,9 @@ export function useLeafletMap({
     const centre = map.getCenter();
     if (Math.abs(centre.lat - edit.lat) < 1e-5 && Math.abs(centre.lng - edit.lon) < 1e-5) return;
 
-    suppressUntil.current = Date.now() + 1400;
-    const zoom = Math.max(map.getZoom(), 16);
-    if (prefersReducedMotion()) map.setView([edit.lat, edit.lon], zoom);
-    else map.flyTo([edit.lat, edit.lon], zoom, { duration: 1.1 });
+    positioning.current = true;
+    map.setView([edit.lat, edit.lon], Math.max(map.getZoom(), 16), { animate: false });
+    positioning.current = false;
   }, [ready, edit?.index, edit?.lat, edit?.lon]);
 
   // Pins can be dragged only while no search is running (and a handler exists).
@@ -335,7 +337,7 @@ export function useLeafletMap({
       if (canDrag) marker.dragging.enable();
       else marker.dragging.disable();
     });
-  }, [busy, onMovePerson, result, ranked, active, routes]);
+  }, [ready, busy, onMovePerson, result, ranked, active, routes]);
 
   // Fly the camera to frame everyone when a new result arrives.
   useEffect(() => {
@@ -354,7 +356,7 @@ export function useLeafletMap({
       map.flyToBounds(points, { ...options, duration: 1.6 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result]);
+  }, [result, ready]);
 
   return { mapEl, moving };
 }

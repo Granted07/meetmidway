@@ -3,6 +3,8 @@ import { VENUE_POOL_SIZE } from "../constants";
 import { distanceMeters } from "../geo/geometry";
 import { ExternalApiError } from "../server/errors";
 import { fetchJsonWithTimeout, type UpstreamHttpError } from "../server/fetch";
+import { fetchVenues as fetchOpenVenues } from "./overpass";
+import { geoapifyBudget } from "../server/guards";
 import { logger } from "../server/logger";
 import { fetchGoogleTextVenues, fetchGoogleVenues } from "./googlePlaces";
 
@@ -116,6 +118,9 @@ async function fetchGeoapifyVenues(seed: Point, amenities: AmenityValue): Promis
   const categories = CATEGORY_MAP[amenities];
 
   for (const radius of RADII) {
+    if (!(await geoapifyBudget.tryConsume())) {
+      throw new ExternalApiError("Venue search has reached its daily limit. Try again later.", "Geoapify", 429);
+    }
     const url = new URL("https://api.geoapify.com/v2/places");
     url.searchParams.set("categories", categories);
     url.searchParams.set("filter", `circle:${seed.lon},${seed.lat},${radius}`);
@@ -183,6 +188,16 @@ export async function fetchVenues(
 
   const googleVenues = await fetchGoogleVenues(seed, amenities, ip);
   if (googleVenues.length >= MIN_VENUES) return googleVenues;
+
+  if (!process.env.GEOAPIFY_API_KEY?.trim()) {
+    if (googleVenues.length) return googleVenues;
+    const key = "osm:" + getCacheKey(seed, amenities);
+    const cached = getCachedVenue(key);
+    if (cached) return cached;
+    const venues = await fetchOpenVenues(seed, amenities);
+    cacheVenues(key, venues);
+    return venues;
+  }
 
   try {
     const geoVenues = await fetchGeoapifyVenues(seed, amenities);

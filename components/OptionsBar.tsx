@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { AmenityValue, Goal } from "../lib/types";
 
@@ -13,6 +13,7 @@ type OptionsBarProps = {
   onSubmitCustom: () => void;
   changeGoal: (value: Goal) => void;
   readOnly?: boolean;
+  customAvailable: boolean;
 };
 
 const cup = "M5 9h10v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9ZM15 10h1.5a2.5 2.5 0 0 1 0 5H15M8 3v2M12 3v2";
@@ -35,9 +36,23 @@ const VENUES: Array<{ value: AmenityValue; label: string; icon: ReactNode }> = [
 ];
 
 const GOALS: Array<{ value: Goal; label: string }> = [
-  { value: "fair", label: "Fair Distancing" },
-  { value: "total", label: "Total Travel Minimisation" },
+  { value: "fair", label: "Shortest longest trip" },
+  { value: "total", label: "Least total travel" },
 ];
+
+function navigate(event: KeyboardEvent<HTMLDivElement>) {
+  const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+  if (!keys.includes(event.key)) return;
+  const radios = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
+  const index = radios.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  event.preventDefault();
+  const step = ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1;
+  const next = event.key === "Home" ? 0 : event.key === "End" ? radios.length - 1 :
+    (index + step + radios.length) % radios.length;
+  radios[next].focus();
+  radios[next].click();
+}
 
 export default function OptionsBar({
   venueType,
@@ -48,6 +63,7 @@ export default function OptionsBar({
   onSubmitCustom,
   changeGoal,
   readOnly = false,
+  customAvailable,
 }: OptionsBarProps) {
   const current = VENUES.find((venue) => venue.value === venueType) ?? VENUES[0];
   // A filled custom search replaces the place type.
@@ -55,7 +71,7 @@ export default function OptionsBar({
 
   return (
     <div className="options" data-readonly={readOnly}>
-      <div className="seg chips" role="radiogroup" aria-label="Place type">
+      <div className="seg chips" role="radiogroup" onKeyDown={navigate} aria-label="Place type">
         {VENUES.map((venue) => {
           const checked = !customActive && venue.value === venueType;
           return (
@@ -64,6 +80,7 @@ export default function OptionsBar({
               type="button"
               role="radio"
               aria-checked={checked}
+              tabIndex={checked || (customActive && venue === VENUES[0]) ? 0 : -1}
               aria-label={venue.label}
               title={venue.label}
               className="chip"
@@ -106,40 +123,45 @@ export default function OptionsBar({
         </AnimatePresence>
       </div>
 
-      <div className="custom-search" data-active={customActive}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="M20 20l-4.2-4.2" />
-        </svg>
-        <input
-          type="text"
-          aria-label="Custom place search"
-          placeholder="Or search for anything, e.g. shopping, shawarma, etc."
-          maxLength={80}
-          autoComplete="off"
-          spellCheck={false}
-          value={customQuery}
-          readOnly={readOnly}
-          onChange={(event) => setCustomQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") onSubmitCustom();
-          }}
-        />
-        {customQuery && !readOnly &&(
-          <button
-            type="button"
-            className="icon"
-            aria-label="Clear custom search"
-            onClick={() => setCustomQuery("")}
-          >
+      {(customAvailable || customActive) && (
+        <>
+          <label className="field-label" htmlFor="custom-place">Or search by name or type</label>
+          <div className="custom-search" data-active={customActive}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="M20 20l-4.2-4.2" />
             </svg>
-          </button>
-        )}
-      </div>
-
-      <div className="seg goals" role="radiogroup" aria-label="Best means">
+            <input
+              type="text"
+              aria-label="Custom place search"
+              id="custom-place"
+              placeholder="Pizza, bookshop…"
+              maxLength={80}
+              autoComplete="off"
+              spellCheck={false}
+              value={customQuery}
+              readOnly={readOnly}
+              onChange={(event) => setCustomQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") onSubmitCustom();
+              }}
+            />
+            {customQuery && !readOnly && (
+              <button
+                type="button"
+                className="icon"
+                aria-label="Clear custom search"
+                onClick={() => setCustomQuery("")}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      <div className="seg goals" role="radiogroup" onKeyDown={navigate} aria-label="Best means">
         {GOALS.map((option) => {
           const checked = option.value === goal;
           return (
@@ -148,6 +170,7 @@ export default function OptionsBar({
               type="button"
               role="radio"
               aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
               className="goal"
               disabled={readOnly}
               onClick={() => changeGoal(option.value)}
@@ -164,6 +187,9 @@ export default function OptionsBar({
           );
         })}
       </div>
+      <p className="hint">{goal === "fair"
+        ? "Keep the longest individual drive as short as possible."
+        : "Minimize everyone’s combined driving time."}</p>
     </div>
   );
 }

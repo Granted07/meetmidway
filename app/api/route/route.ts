@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
   if (!routeIpLimit.allow(ip)) {
     return NextResponse.json(
       { error: { code: "RATE_LIMITED", message: "Too many route requests." } },
-      { status: 429, headers: { "Cache-Control": "private, max-age=3600" } }
+      { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": "60" } }
     );
   }
 
@@ -85,8 +85,8 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json(result.body, {
-      status: result.status === 504 ? 502 : result.status,
-      headers: { "Cache-Control": "private, max-age=3600" },
+      status: result.status,
+      headers: { "Cache-Control": "no-store" },
     });
   }
 }

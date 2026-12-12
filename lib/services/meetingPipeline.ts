@@ -1,7 +1,7 @@
-import { geometricMedian } from "../geo/geometry";
+import { searchCenters } from "../geo/geometry";
 import { scoreVenues } from "../geo/scoring";
 import { AppError } from "../server/errors";
-import type { AmenityValue, LocatedPerson, ScoredVenue } from "../types";
+import type { AmenityValue, LocatedPerson, ScoredVenue, Venue } from "../types";
 import { fetchVenues } from "./geoapify";
 import { travelTimes } from "./osrm";
 
@@ -19,12 +19,20 @@ export const runMeetingPipeline = async ({
   customQuery,
   ip,
 }: PipelineInput): Promise<ScoredVenue[]> => {
-  const seed = geometricMedian(people);
-  const venues = (await fetchVenues(seed, venueType, ip, customQuery)).slice(
-    0,
-    Math.max(0, 100 - people.length)
+  const pools = await Promise.allSettled(
+    searchCenters(people).map((center) => fetchVenues(center, venueType, ip, customQuery))
   );
+  const unique = new Map<string, Venue>();
+  for (const pool of pools) {
+    if (pool.status === "rejected") continue;
+    for (const venue of pool.value) {
+      unique.set(venue.googlePlaceId ?? [venue.name, venue.lat, venue.lon].join("|"), venue);
+    }
+  }
+  const venues = Array.from(unique.values()).slice(0, 100 - people.length);
   if (!venues.length) {
+    const failed = pools.find((pool) => pool.status === "rejected");
+    if (failed) throw failed.reason;
     throw new AppError(
       customQuery
         ? `No places found for "${customQuery}" near the middle. Try different wording or pick a place type.`

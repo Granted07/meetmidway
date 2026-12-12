@@ -19,6 +19,8 @@ export type AddressSelection = {
 };
 
 export type PersonInput = {
+  id: number;
+  colorIndex: number;
   text: string;
   selected: AddressSelection | null;
 };
@@ -29,6 +31,7 @@ export type Point = {
 };
 
 export type LocatedPerson = Point & {
+  id?: number;
   label: string;
   colorIndex: number;
 };

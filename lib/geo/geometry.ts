@@ -34,3 +34,21 @@ export function geometricMedian(points: Point[], iterations = 100): Point {
 
   return { lat: x, lon: y / k };
 }
+
+// Search both centers so either ranking goal can use the same candidates.
+export function searchCenters(points: Point[]): Point[] {
+  const median = geometricMedian(points);
+  let farthest = 0;
+  let midpoint = median;
+  for (const [index, a] of points.entries()) {
+    for (const b of points.slice(index + 1)) {
+      const distance = distanceMeters(a, b);
+      if (distance > farthest) {
+        farthest = distance;
+        const delta = ((b.lon - a.lon + 540) % 360) - 180;
+        midpoint = { lat: (a.lat + b.lat) / 2, lon: ((a.lon + delta / 2 + 540) % 360) - 180 };
+      }
+    }
+  }
+  return distanceMeters(median, midpoint) > 1500 ? [median, midpoint] : [median];
+}

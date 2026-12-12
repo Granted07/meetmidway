@@ -43,8 +43,9 @@ const keyByUser = (list: LiveParticipant[]): Record<string, LiveParticipant> =>
 // Realtime can leave out unchanged large columns, and a re-sent result is a new
 // object. Keep the old result while result_at is unchanged.
 const mergeSession = (prev: LiveSession | null, next: LiveSession): LiveSession => {
+  if (prev && prev.revision > next.revision) return prev;
   const merged = { ...prev, ...next } as LiveSession;
-  if (prev && prev.result_at === merged.result_at) merged.result = prev.result;
+  if (prev?.result && prev.result_at === merged.result_at && merged.status === "done") merged.result = prev.result;
   return merged;
 };
 
@@ -56,6 +57,19 @@ export function useLiveSession(code: string) {
   const [session, setSession] = useState<LiveSession | null>(null);
   const [byUser, setByUser] = useState<Record<string, LiveParticipant>>({});
   const [presence, setPresence] = useState<Presence>({});
+
+  const [saving, setSaving] = useState(false);
+  const writes = useRef(Promise.resolve());
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!session) return;
+    const next = Math.min(Date.parse(session.expires_at),
+      session.search_until && Date.parse(session.search_until) > now ? Date.parse(session.search_until) : Infinity);
+    if (next <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now() + 50));
+    return () => clearTimeout(timer);
+  }, [session, now]);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const subscribed = useRef(false);
@@ -135,12 +149,14 @@ export function useLiveSession(code: string) {
     const supabase = getSupabase();
     let cancelled = false;
     let loaded = false;
+    let version = 0;
     let refetchTimer: number | undefined;
 
     const refetch = async (): Promise<void> => {
+      const attempt = ++version;
       try {
         const room = await fetchRoom(roomId);
-        if (cancelled) return;
+        if (cancelled || attempt !== version) return;
         const fresh = room.session;
         if (!fresh) {
           setPhase("not_found");
@@ -155,6 +171,7 @@ export function useLiveSession(code: string) {
       }
     };
     refreshRef.current = refetch;
+    void refetch();
 
     const scheduleRefetch = (): void => {
       window.clearTimeout(refetchTimer);
@@ -176,6 +193,7 @@ export function useLiveSession(code: string) {
             return;
           }
           setSession((prev) => mergeSession(prev, payload.new as LiveSession));
+          scheduleRefetch();
         }
       )
       .on(
@@ -228,7 +246,10 @@ export function useLiveSession(code: string) {
         }
       });
 
+    // Keep the room usable during a websocket outage.
+    const poll = window.setInterval(() => { if (!subscribed.current) void refetch(); }, 5000);
     return () => {
+      window.clearInterval(poll);
       cancelled = true;
       subscribed.current = false;
       typingRef.current = false;
@@ -275,49 +296,41 @@ export function useLiveSession(code: string) {
     [joinWith]
   );
 
-  const setMyLocation = useCallback(
-    async (location: AddressSelection | null): Promise<void> => {
-      if (!roomId || !userId) return;
-      setByUser((prev) =>
-        prev[userId]
-          ? {
-              ...prev,
-              [userId]: {
-                ...prev[userId],
-                lat: location?.lat ?? null,
-                lon: location?.lon ?? null,
-                label: location?.label ?? null,
-              },
-            }
-          : prev
-      );
-      try {
-        await updateMyLocation(roomId, location);
-      } catch (caught) {
-        void refresh();
-        throw caught;
-      }
-    },
-    [roomId, userId, refresh]
-  );
+  // Serialize writes so a slow earlier response cannot overwrite a newer pick.
+  const enqueue = useCallback((write: () => Promise<void>) => {
+    setSaving(true);
+    const task = writes.current.then(write);
+    writes.current = task.catch(() => undefined);
+    const tail = writes.current;
+    return task.finally(async () => {
+      if (tail !== writes.current) return;
+      await refresh();
+      if (tail === writes.current) setSaving(false);
+    });
+  }, [refresh]);
 
-  const setSettings = useCallback(
-    async (settings: SessionSettings): Promise<void> => {
-      if (!roomId) return;
-      setSession((prev) => (prev ? { ...prev, ...settings } : prev));
-      try {
-        await updateSettings(roomId, settings);
-      } catch (caught) {
-        void refresh();
-        throw caught;
-      }
-    },
-    [roomId, refresh]
-  );
+  const setMyLocation = useCallback(async (location: AddressSelection | null) => {
+    if (roomId) await enqueue(() => updateMyLocation(roomId, location));
+  }, [roomId, enqueue]);
 
-  const search = useCallback(async (): Promise<void> => {
-    await requestSearch(code);
-  }, [code]);
+  const setSettings = useCallback(async (settings: SessionSettings) => {
+    if (roomId) await enqueue(async () => { await updateSettings(roomId, settings); });
+  }, [roomId, enqueue]);
+
+  const search = useCallback(async (query: string) => {
+    if (!session || saving) return;
+    try {
+      let revision = session.revision;
+      if (query !== session.custom_query) {
+        await enqueue(async () => {
+          revision = await updateSettings(session.id, { custom_query: query }, session.revision);
+        });
+      }
+      await requestSearch(code, revision);
+    } finally {
+      await refresh();
+    }
+  }, [code, session, saving, refresh, enqueue]);
 
   const end = useCallback(async (): Promise<void> => {
     await endSession(code);
@@ -333,10 +346,15 @@ export function useLiveSession(code: string) {
     [byUser]
   );
   const isHost = !!session && session.host_id === userId;
-  const state: LiveState = phase === "ready" && session?.status === "ended" ? "ended" : phase;
+  const expired = !!session && Date.parse(session.expires_at) <= now;
+  const timedOut = session?.status === "searching" &&
+    (!session.search_until || Date.parse(session.search_until) <= now);
+  const state: LiveState = phase === "ready" && (expired || session?.status === "ended") ? "ended" : phase;
 
   return {
     state,
+    saving,
+    timedOut,
     error,
     userId,
     session,

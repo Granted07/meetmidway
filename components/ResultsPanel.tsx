@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { useEffect, useRef } from "react";
 import ResultCard from "./ResultCard";
 import { RESULTS_PAGE_SIZE } from "../lib/constants";
-import type { LocatedPerson, ScoredVenue } from "../lib/types";
+import type { Goal, LocatedPerson, ScoredVenue } from "../lib/types";
 
 type ResultsPanelProps = {
   ranked: ScoredVenue[];
@@ -12,6 +12,9 @@ type ResultsPanelProps = {
   active: number;
   setActive: (index: number) => void;
   routesPending: boolean;
+  goal: Goal;
+  routeError: boolean;
+  retry: () => void;
   onHover: (index: number | null) => void;
   hasMore: boolean;
   onShowMore: () => void;
@@ -22,7 +25,7 @@ export default function ResultsPanel({
   people,
   active,
   setActive,
-  routesPending,
+  routesPending, goal, routeError, retry,
   onHover,
   hasMore,
   onShowMore,
@@ -47,6 +50,10 @@ export default function ResultsPanel({
   return (
     <>
       <div className={"route-progress" + (routesPending ? " on" : "")} aria-hidden="true" />
+      <div className="results-info">
+        <h2>Estimated drive times</h2>
+        <p className="hint">Ranked by {goal === "fair" ? "longest drive" : "combined travel time"} among places found.</p>
+      </div>
       <ol className="results">
         {ranked.map((venue, index) => (
           <li
@@ -57,6 +64,7 @@ export default function ResultsPanel({
             style={{ "--i": index % RESULTS_PAGE_SIZE } as CSSProperties}
           >
             <ResultCard
+              goal={goal}
               venue={venue}
               index={index}
               active={index === active}
@@ -65,6 +73,12 @@ export default function ResultsPanel({
               onSelect={() => setActive(index)}
               onHover={onHover}
             />
+            {active === index && routeError && (
+              <div className="route-warning" role="status">
+                Some road routes are unavailable. Dotted lines only show direction.
+                <button type="button" disabled={routesPending} onClick={retry}>Retry routes</button>
+              </div>
+            )}
           </li>
         ))}
       </ol>

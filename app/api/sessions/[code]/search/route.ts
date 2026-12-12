@@ -15,14 +15,10 @@ type ClaimedSession = {
   id: string;
   venue_type: AmenityValue;
   custom_query: string;
+  people: LocatedPerson[] | null;
 };
 
-type ParticipantRow = {
-  display_name: string;
-  color_index: number;
-  lat: number;
-  lon: number;
-};
+
 
 const bearerToken = (request: NextRequest): string => {
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "");
@@ -39,11 +35,12 @@ const safeMessage = (error: unknown): string => {
 };
 
 // Puts a claimed session back to 'open' after a failure.
-const release = async (sessionId: string, message: string): Promise<void> => {
+const release = async (sessionId: string, searchId: string, message: string): Promise<void> => {
   try {
     const { error } = await getAdminClient()
       .from("sessions")
-      .update({ status: "open", last_error: message })
+      .update({ status: "open", search_id: null, search_until: null, last_error: message })
+      .eq("search_id", searchId)
       .eq("id", sessionId)
       .eq("status", "searching");
     if (error) throw new Error(error.message);
@@ -61,7 +58,9 @@ export async function POST(
 ) {
   const requestId = request.headers.get("x-request-id") || randomUUID();
   const startedAt = Date.now();
+  const searchId = randomUUID();
   let claimedId: string | null = null;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
 
   try {
     const admin = getAdminClient();
@@ -81,18 +80,15 @@ export async function POST(
     const code = (await params).code.toUpperCase();
     if (!isValidCode(code)) throw forbidden;
 
-    // Atomic claim: only the host, only when open or done, only before expiry.
-    const { data: claimed, error: claimError } = await admin
-      .from("sessions")
-      .update({ status: "searching", last_error: null })
-      .eq("code", code)
-      .eq("host_id", userId)
-      .in("status", ["open", "done"])
-      .gt("expires_at", new Date().toISOString())
-      .select("id, venue_type, custom_query");
+    const body = await request.json().catch(() => null);
+    if (!Number.isSafeInteger(body?.revision) || body.revision < 0) {
+      throw new AppError("Refresh the room and try again.", "BAD_REVISION", 400);
+    }
+    const { data: claimed, error: claimError } = await admin.rpc("claim_meeting", {
+      p_code: code, p_host: userId, p_revision: body.revision, p_search: searchId,
+    });
     if (claimError) throw new Error(claimError.message);
-
-    if (!claimed?.length) {
+    if (!claimed) {
       const { data: current } = await admin
         .from("sessions")
         .select("host_id, status")
@@ -102,10 +98,11 @@ export async function POST(
       if (current.status === "searching") {
         throw new AppError("A search is already running.", "SEARCH_IN_PROGRESS", 409);
       }
-      throw new AppError("This session has ended.", "SESSION_ENDED", 409);
+      if (current.status === "ended") throw new AppError("This session has ended.", "SESSION_ENDED", 409);
+      throw new AppError("The group changed. Check the starting points and retry.", "ROOM_CHANGED", 409);
     }
 
-    const session = claimed[0] as ClaimedSession;
+    const session = claimed as ClaimedSession;
     claimedId = session.id;
 
     logger.info("session_search_started", { requestId, sessionId: session.id });
@@ -115,21 +112,7 @@ export async function POST(
       throw new AppError("Custom search must be 2 to 80 characters.", "VALIDATION_ERROR", 400);
     }
 
-    const { data: rows, error: rowsError } = await admin
-      .from("participants")
-      .select("display_name, color_index, lat, lon")
-      .eq("session_id", session.id)
-      .not("lat", "is", null)
-      .not("lon", "is", null)
-      .order("color_index");
-    if (rowsError) throw new Error(rowsError.message);
-
-    const people: LocatedPerson[] = ((rows ?? []) as ParticipantRow[]).map((row) => ({
-      lat: row.lat,
-      lon: row.lon,
-      label: row.display_name,
-      colorIndex: row.color_index,
-    }));
+    const people = session.people ?? [];
     if (people.length < 2) {
       throw new AppError(
         "At least two people need to pick an address first.",
@@ -139,12 +122,13 @@ export async function POST(
     }
 
     const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-    const scored = await runMeetingPipeline({
-      people,
-      venueType: session.venue_type,
-      customQuery,
-      ip: forwardedIp || "local",
-    });
+    const scored = await Promise.race([
+      runMeetingPipeline({ people, venueType: session.venue_type, customQuery, ip: forwardedIp || "local" }),
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => reject(new AppError("Search timed out. Please retry.", "TIMEOUT", 504)),
+          Math.max(1, 48_000 - (Date.now() - startedAt)));
+      }),
+    ]);
 
     // Guarded on 'searching' so a session ended mid-search stays ended.
     const { data: saved, error: saveError } = await admin
@@ -152,10 +136,16 @@ export async function POST(
       .update({
         result: { people, scored },
         status: "done",
+        search_id: null,
+        search_until: null,
         result_at: new Date().toISOString(),
         last_error: null,
       })
       .eq("id", session.id)
+      .eq("search_id", searchId)
+      .gt("search_until", new Date().toISOString())
+      .gt("expires_at", new Date().toISOString())
+      .eq("revision", body.revision)
       .eq("status", "searching")
       .select("id");
     if (saveError) throw new Error(saveError.message);
@@ -163,7 +153,7 @@ export async function POST(
 
     if (!saved?.length) {
       logger.warn("session_search_discarded", { requestId, sessionId: session.id });
-      throw new AppError("This session has ended.", "SESSION_ENDED", 409);
+      throw new AppError("The room changed or the search expired. Please retry.", "ROOM_CHANGED", 409);
     }
 
     logger.info("session_search_completed", {
@@ -175,7 +165,7 @@ export async function POST(
 
     return NextResponse.json({ ok: true }, { headers: { "x-request-id": requestId } });
   } catch (error) {
-    if (claimedId) await release(claimedId, safeMessage(error));
+    if (claimedId) await release(claimedId, searchId, safeMessage(error));
 
     const result = errorResponse(error, requestId);
     logger.error("session_search_failed", {
@@ -190,5 +180,7 @@ export async function POST(
       status: result.status,
       headers: { "x-request-id": requestId },
     });
+  } finally {
+    clearTimeout(deadline);
   }
 }

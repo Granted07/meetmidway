@@ -1,7 +1,7 @@
 import type { AmenityValue, Point, Venue } from "../types";
 import { VENUE_POOL_SIZE } from "../constants";
 import { distanceMeters } from "../geo/geometry";
-import { AppError } from "../server/errors";
+import { AppError, ExternalApiError } from "../server/errors";
 import { fetchJsonWithTimeout, type UpstreamHttpError } from "../server/fetch";
 import {
   googlePlacesBudget,
@@ -121,6 +121,9 @@ async function postPlaces(
       upstreamStatus: upstream.status,
       errorMessage: (error instanceof Error ? error.message : String(error)).slice(0, 200),
     });
+    if (path === "searchText") {
+      throw new ExternalApiError("Place search is temporarily unavailable. Try again or choose a category.", "Google");
+    }
     return [];
   }
 }
@@ -134,13 +137,13 @@ export async function fetchGoogleVenues(
   if (!apiKey) return [];
 
   if (!googlePlacesIpLimit.allow(ip)) {
-    logger.warn("google_places_ip_limit", { ip });
+    logger.warn("google_places_ip_limit");
     return [];
   }
 
   let pool: Venue[] = [];
   for (const step of STEPS) {
-    if (!googlePlacesBudget.tryConsume(1)) {
+    if (!(await googlePlacesBudget.tryConsume(1))) {
       logger.warn("google_places_budget_exhausted");
       break;
     }
@@ -197,7 +200,7 @@ export async function fetchGoogleTextVenues(
   if (cached) return cached;
 
   if (!googleTextSearchIpLimit.allow(ip)) {
-    logger.warn("google_text_search_ip_limit", { ip });
+    logger.warn("google_text_search_ip_limit");
     throw new AppError(
       "Too many custom searches. Wait a minute or pick a place type.",
       "RATE_LIMITED",
@@ -205,7 +208,7 @@ export async function fetchGoogleTextVenues(
     );
   }
 
-  if (!googleTextSearchBudget.tryConsume(1)) {
+  if (!(await googleTextSearchBudget.tryConsume(1))) {
     logger.warn("google_text_search_budget_exhausted");
     throw new AppError(
       "Custom search has reached its free limit for this month. Pick a place type instead.",
@@ -229,7 +232,7 @@ export async function fetchGoogleTextVenues(
         },
       },
       seed,
-      { query }
+      {}
     )
   )
     .filter((venue) => venue.away <= TEXT_MAX_AWAY_M)
@@ -237,7 +240,6 @@ export async function fetchGoogleTextVenues(
 
   logger.info("google_text_search_fetched", {
     count: venues.length,
-    remainingBudget: googleTextSearchBudget.remaining(),
   });
   if (venues.length) googleTextCache.set(cacheKey, venues);
   return venues;

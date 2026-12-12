@@ -12,5 +12,5 @@ export default async function SessionPage({ params }: { params: Promise<{ code: 
   const { code } = await params;
   const normalized = code.toUpperCase();
   if (!isValidCode(normalized)) notFound();
-  return <SessionRoom code={normalized} />;
+  return <SessionRoom key={normalized} code={normalized} customAvailable={!!process.env.GOOGLE_MAPS_API_KEY?.trim()} />;
 }

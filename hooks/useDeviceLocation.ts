@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { reverseLookup } from "../lib/client/reverse";
 import type { Coords, Region } from "../lib/geo/coords";
 
@@ -31,44 +31,13 @@ const fail = (code: LocateErrorCode): LocateOutcome => ({
   error: { code, message: MESSAGES[code] },
 });
 
-// Gets the device position when locate() is called (from a click). The only
-// other time it reads the position is silently on load, and only if the
-// browser has ALREADY been granted permission, so nobody gets a surprise prompt.
+// Read device coordinates only after an explicit request.
 // `region` (state + country) is what search results are ranked by.
 export function useDeviceLocation() {
   const [coords, setCoords] = useState<Coords | null>(null);
   const [region, setRegion] = useState<Region | null>(null);
   const [locating, setLocating] = useState(false);
   const inflight = useRef<Promise<LocateOutcome> | null>(null);
-
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
-    if (!window.isSecureContext || !navigator.permissions?.query) return;
-    let cancelled = false;
-
-    navigator.permissions
-      .query({ name: "geolocation" as PermissionName })
-      .then((status) => {
-        if (cancelled || status.state !== "granted") return;
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            if (cancelled) return;
-            const next = { lat: position.coords.latitude, lon: position.coords.longitude };
-            setCoords(next);
-            void reverseLookup(next.lat, next.lon).then((info) => {
-              if (!cancelled && info?.region) setRegion(info.region);
-            });
-          },
-          () => undefined,
-          { timeout: 8000, maximumAge: 300000 }
-        );
-      })
-      .catch(() => undefined);
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const locate = useCallback((): Promise<LocateOutcome> => {
     if (inflight.current) return inflight.current;

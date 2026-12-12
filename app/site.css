@@ -212,7 +212,7 @@
 }
 .map-jump svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; transition: transform 0.3s var(--ease); }
 .map-jump[data-up="true"] svg { transform: rotate(180deg); }
-/* Idle: only the 3D scene shows. The map stays mounted (Leaflet needs its size) but is hidden. */
+/* Keep the map hidden until a result or editable pin is available. */
 .map { transition: opacity 0.6s var(--ease), visibility 0.6s; }
 .scene-only .map { opacity: 0; visibility: hidden; }
 @media (min-width: 861px) { .map-jump { display: none; } }
@@ -220,3 +220,54 @@
 /* Read-only options: live guests, ended sessions, or a search in progress. */
 .options[data-readonly="true"] :is(.chip, .goal) { pointer-events: none; }
 .options[data-readonly="true"] .custom-search input { cursor: default; }
+/* Form labels and search feedback */
+:root { --faint: #a2a7bf; --muted: #b4b9ce; }
+.field-label, .hint, .route-warning { font-size: .88rem; line-height: 1.45; color: var(--muted); }
+.field-label { display: block; font-weight: 600; }
+.address-input .field-label { margin-bottom: 4px; }
+.stop:has(.address-input) > :is(.dot,button) { margin-top: 24px; }
+.hint { margin: 0; }
+.options { margin: 16px 0; }
+.options .field-label { margin-bottom: -6px; }
+.options .goal { padding: 0 6px; }
+.options .goal-text { line-height: 1.15; }
+input[aria-invalid=true] { border-color: #fa879b; }
+.locate-error, .error { color: #ff9fb0; scroll-margin: 80px; }
+.title { margin-bottom: 18px; }
+.join-card h1, .results-info h2 { font-size: 1.35rem; margin: 0; letter-spacing: -.02em; }
+.join-card .field-label { margin-bottom: -8px; }
+.results-info { margin-top: 16px; display: grid; gap: 4px; }
+.peak { font: 650 1.15rem/1.2 var(--font); text-align: right; white-space: nowrap; }
+.peak small { display: block; color: var(--muted); font-size: .78rem; font-weight: 500; }
+.row { grid-template-columns: 8px minmax(0, 32%) 1fr auto; gap: 8px; }
+.traveller { font-size: .86rem; overflow-wrap: anywhere; }
+.route-warning { display: grid; gap: 8px; padding: 12px; background: var(--surface); }
+.route-warning button, .text-action { color: var(--ink); background: transparent; border: 1px solid var(--line-2); min-height: 40px; cursor: pointer; }
+.share-note { display: grid; gap: 8px; margin-bottom: 14px; }
+.share-note label { display: flex; gap: 8px; align-items: center; }
+.share-note input { width: 18px; height: 18px; accent-color: var(--ink); }
+@media(max-width: 440px) {
+  .stop { gap: 8px; }
+  .card-body { padding: 12px; }
+  .card-head { gap: 8px; }
+  .row { gap: 5px; }
+  .row-km { margin-left: 4px; }
+  .room-actions { flex-wrap: wrap; }
+  .room-action { min-width: 72px; }
+}
+
+.share-note p { margin: 0; }
+@media (max-height: 800px) and (min-width: 861px) {
+  .panel { padding-top: 18px; }
+  .title { display: flex; gap: .22em; font-size: 2.15rem; margin-bottom: 12px; }
+  .stop { padding: 4px 0; }
+  .options { gap: 6px; margin: 8px 0 10px; }
+  .options .field-label { margin-bottom: -3px; }
+  .add-host { margin-top: 0; }
+  .chip, .goal { height: 42px; }
+}
+@media (max-width: 420px) {
+  .title { display: flex; gap: .22em; font-size: 7.7vw; margin-bottom: 14px; }
+  .options { gap: 8px; margin: 12px 0; }
+  .options .field-label { margin-bottom: -4px; }
+}

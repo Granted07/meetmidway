@@ -18,6 +18,8 @@ type PeopleFormProps = {
   removePerson: (index: number) => void;
   findSpot: () => Promise<void>;
   busy?: boolean;
+  invalidId: number | null;
+  validationMessage: string;
   /** Index of the person whose exact-location marker is active on the map. */
   editIndex?: number | null;
   onToggleEdit?: (index: number) => void;
@@ -30,13 +32,12 @@ export default function PeopleForm({
   addPerson,
   removePerson,
   findSpot,
-  busy = false,
+  busy = false, invalidId, validationMessage,
   editIndex = null,
   onToggleEdit,
 }: PeopleFormProps) {
-  // Stable ids so rows animate in/out instead of morphing into each other.
-  const [ids, setIds] = useState<number[]>([0, 1]);
-  const nextId = useRef(2);
+  const latest = useRef(people);
+  latest.current = people;
   // Device position is only requested when a locate button is clicked.
   const device = useDeviceLocation();
   const [pinBusy, setPinBusy] = useState<number | null>(null);
@@ -47,25 +48,15 @@ export default function PeopleForm({
     ? { lat: firstSelected.lat, lon: firstSelected.lon }
     : null;
 
-  const add = (): void => {
-    if (people.length >= MAX_PEOPLE) return;
-    const id = nextId.current++;
-    setIds((list) => [...list, id]);
-    addPerson();
-  };
-
-  const remove = (index: number): void => {
-    setIds((list) => list.filter((_, position) => position !== index));
-    removePerson(index);
-  };
-
   const locateFor = async (index: number): Promise<LocateOutcome> => {
+    const original = people[index];
     const outcome = await device.locate();
+    if (latest.current[index] !== original) return outcome;
     if (!outcome.ok) return outcome;
 
     const { lat, lon } = outcome.coords;
     const label = outcome.label ?? `My location (${formatCoords(lat, lon)})`;
-    selectSuggestion(index, {
+    selectSuggestion(original.id, {
       id: `device-${lat}-${lon}`,
       primary: label,
       secondary: "",
@@ -89,6 +80,7 @@ export default function PeopleForm({
     setPinBusy(index);
     const outcome = await locateFor(index);
     setPinBusy(null);
+    if (latest.current[index]?.id !== people[index]?.id) return;
     if ("error" in outcome) {
       setPinError(`Person ${index + 1}: ${outcome.error.message}`);
       return;
@@ -101,7 +93,7 @@ export default function PeopleForm({
       <ul className="stops" data-busy={busy}>
         <AnimatePresence initial={false} mode="popLayout">
           {people.map((person, index) => {
-            const color = COLORS[index % COLORS.length];
+            const color = COLORS[person.colorIndex];
             const next = COLORS[(index + 1) % COLORS.length];
             const state = person.selected ? "set" : person.text.trim() ? "typed" : "idle";
             const level = person.selected ? 2 : person.text.trim() ? 1 : 0;
@@ -110,7 +102,7 @@ export default function PeopleForm({
 
             return (
               <motion.li
-                key={ids[index] ?? `row-${index}`}
+                key={person.id}
                 layout="position"
                 className="stop"
                 data-state={state}
@@ -139,12 +131,14 @@ export default function PeopleForm({
                 <AddressInput
                   index={index}
                   value={person.text}
+                  label={`Person ${person.colorIndex + 1}`}
+                  validationMessage={invalidId === person.id ? validationMessage : ""}
                   selectedLabel={person.selected?.label ?? null}
                   bias={rowBias}
                   nearbyOrigin={device.coords}
                   region={device.region}
-                  onChange={(value) => setPerson(index, value)}
-                  onSelect={(suggestion) => selectSuggestion(index, suggestion)}
+                  onChange={(value) => setPerson(person.id, value)}
+                  onSelect={(suggestion) => selectSuggestion(person.id, suggestion)}
                   onEnterWithoutSelection={() => void findSpot()}
                   onLocate={() => locateFor(index)}
                 />
@@ -153,10 +147,11 @@ export default function PeopleForm({
                   <button
                     type="button"
                     className="pin-btn"
+                    data-pin={index}
                     aria-pressed={editIndex === index}
                     data-state={pinBusy === index ? "busy" : "idle"}
                     aria-busy={pinBusy === index}
-                    aria-label={`Fine-tune person ${index + 1}'s exact location on the map`}
+                    aria-label={`Fine-tune person ${person.colorIndex + 1}'s exact location on the map`}
                     title={
                       pinBusy === index
                         ? "Finding you…"
@@ -179,8 +174,8 @@ export default function PeopleForm({
                   <motion.button
                     type="button"
                     className="icon"
-                    aria-label={`Remove person ${index + 1}`}
-                    onClick={() => remove(index)}
+                    aria-label={`Remove person ${person.colorIndex + 1}`}
+                    onClick={() => removePerson(person.id)}
                     whileHover={{ rotate: 90 }}
                     whileTap={{ scale: 0.8 }}
                     transition={{ type: "spring", stiffness: 500, damping: 22 }}
@@ -207,7 +202,7 @@ export default function PeopleForm({
         <button
           type="button"
           className="add"
-          onClick={add}
+          onClick={addPerson}
           disabled={people.length >= MAX_PEOPLE}
         >
           <span className="add-dot" aria-hidden="true">
@@ -215,7 +210,7 @@ export default function PeopleForm({
               <path d="M12 6v12M6 12h12" />
             </svg>
           </span>
-          Add
+          Add person
         </button>
       </div>
     </>

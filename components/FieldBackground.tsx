@@ -1,5 +1,7 @@
 "use client";
 
+import { visibleFrames } from "../lib/client/frames";
+
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
@@ -206,11 +208,10 @@ export default function FieldBackground({ containerRef, phase }: FieldBackground
     let pulseStart = -1;
     let lastPhase: FieldPhase = phaseRef.current;
     let last = performance.now();
-    let raf = 0;
+
 
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
-      if (document.hidden) return;
+
 
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -289,10 +290,10 @@ export default function FieldBackground({ containerRef, phase }: FieldBackground
       gl.uniform1f(uPulse, pulse);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
-    raf = requestAnimationFrame(frame);
+    const stop = visibleFrames(wrap, frame);
 
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       observer.disconnect();
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerleave", onLeave);

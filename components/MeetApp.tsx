@@ -18,7 +18,7 @@ import OptionsBar from "./OptionsBar";
 import PeopleForm from "./PeopleForm";
 import ResultsPanel from "./ResultsPanel";
 
-export default function MeetApp() {
+export default function MeetApp({ customAvailable }: { customAvailable: boolean }) {
   const search = useMeetingSearch();
   const [hovered, setHovered] = useState<number | null>(null);
   const activeVenue = search.ranked[search.active] ?? null;
@@ -28,14 +28,24 @@ export default function MeetApp() {
   // Exact-location marker: which person's pin is being fine-tuned on the map.
   const [editIndex, setEditIndex] = useState<number | null>(null);
   const moved = useRef(false);
+  const hadResults = useRef(false);
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (search.error && search.invalidId === null) alert.current?.scrollIntoView({ block: "center" });
+  }, [search.error, search.invalidId]);
+  useEffect(() => {
+    if (editIndex !== null && window.matchMedia("(max-width: 860px)").matches) {
+      document.querySelector(".map-wrap")?.scrollIntoView({ block: "start" });
+    }
+  }, [editIndex]);
   const editSelected = editIndex !== null ? search.people[editIndex]?.selected : null;
   const edit =
     editIndex !== null && editSelected
       ? {
-          index: editIndex,
+          index: search.people[editIndex].colorIndex,
           lat: editSelected.lat,
           lon: editSelected.lon,
-          color: COLORS[editIndex % COLORS.length],
+          color: COLORS[search.people[editIndex].colorIndex],
         }
       : null;
 
@@ -54,6 +64,7 @@ export default function MeetApp() {
   }, [editIndex]);
 
   const toggleEdit = (index: number): void => {
+    hadResults.current = !!search.result;
     moved.current = false;
     setEditIndex((current) => (current === index ? null : index));
   };
@@ -61,7 +72,10 @@ export default function MeetApp() {
   // Done: if results are already showing and the pin moved, search again.
   const finishEdit = (): void => {
     setEditIndex(null);
-    if (moved.current && search.result) void search.refreshSearch();
+    const trigger = wrapRef.current?.querySelector<HTMLButtonElement>(`[data-pin="${editIndex}"]`);
+    trigger?.focus({ preventScroll: true });
+    trigger?.scrollIntoView({ block: "center" });
+    if (moved.current && hadResults.current) void search.findSpot();
     moved.current = false;
   };
 
@@ -78,6 +92,8 @@ export default function MeetApp() {
 
             <PeopleForm
               people={search.people}
+              invalidId={search.invalidId}
+              validationMessage={search.error}
               setPerson={search.setPerson}
               selectSuggestion={search.selectSuggestion}
               addPerson={search.addPerson}
@@ -92,6 +108,7 @@ export default function MeetApp() {
             />
 
             <OptionsBar
+              customAvailable={customAvailable}
               venueType={search.venueType}
               goal={search.goal}
               customQuery={search.customQuery}
@@ -101,11 +118,13 @@ export default function MeetApp() {
               changeGoal={search.changeGoal}
             />
 
+            {search.stale && !search.busy && <p className="hint" role="status">Starting points or preferences changed. Search again to update the map.</p>}
             <FindButton busy={search.busy} onClick={() => void search.findSpot()} />
 
             <AnimatePresence>
-              {search.error && (
+              {search.error && search.invalidId === null && (
                 <motion.p
+                  ref={alert}
                   key={search.error}
                   className="error"
                   role="alert"
@@ -135,6 +154,9 @@ export default function MeetApp() {
                 people={search.result.people}
                 active={search.active}
                 setActive={search.setActive}
+                goal={search.goal}
+                routeError={roadRoutes.failed}
+                retry={roadRoutes.retry}
                 routesPending={roadRoutes.pending}
                 onHover={setHovered}
               />
@@ -156,8 +178,8 @@ export default function MeetApp() {
           busy={search.busy}
           setActive={search.setActive}
           routes={roadRoutes.routes}
-          scene={search.people.map((person, index) => ({
-            color: COLORS[index % COLORS.length],
+          scene={search.people.map((person) => ({
+            color: COLORS[person.colorIndex],
             filled: !!person.selected || !!person.text.trim(),
           }))}
           onMovePerson={(index, lat, lon) => void search.movePerson(index, lat, lon)}
@@ -166,12 +188,12 @@ export default function MeetApp() {
           onEditMove={(lat, lon) => {
             if (editIndex === null) return;
             moved.current = true;
-            search.setPersonLocation(editIndex, lat, lon);
+            search.setPersonLocation(search.people[editIndex].id, lat, lon);
           }}
           onEditDone={finishEdit}
         />
 
-        {search.result && <MapJump />}
+        {search.result && !edit && <MapJump />}
       </main>
     </MotionConfig>
   );

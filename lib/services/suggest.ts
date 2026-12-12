@@ -105,7 +105,7 @@ async function fetchGeoapify(
   const countryCode = region?.countryCode;
   // With a known country: one request limited to it (state/country matches),
   // one unrestricted request to fill in foreign results after them.
-  if (countryCode && geoapifyBudget.tryConsume(2)) {
+  if (countryCode && (await geoapifyBudget.tryConsume(2))) {
     const [local, anywhere] = await Promise.all([
       geoapifyQuery(query, bias, apiKey, 15, countryCode),
       geoapifyQuery(query, bias, apiKey, 6),
@@ -117,7 +117,7 @@ async function fetchGeoapify(
     return rankPlaces([...local, ...foreign], region);
   }
 
-  if (!geoapifyBudget.tryConsume(1)) return [];
+  if (!(await geoapifyBudget.tryConsume(1))) return [];
   return rankPlaces(await geoapifyQuery(query, bias, apiKey, 15), region);
 }
 
@@ -162,31 +162,31 @@ export async function suggest(
   return suggestionCoalescer.run(cacheKey, async () => {
     const google = await googleAutocomplete(query, bias, sessionToken);
     if (google.length) {
-      logger.info("suggestions_fetched", { source: "google", count: google.length, cacheKey });
+      logger.info("suggestions_fetched", { source: "google", count: google.length });
       return { suggestions: google, source: "google" } as SuggestResult;
     }
 
     const cached = suggestionCache.get(cacheKey);
     if (cached) {
-      logger.info("suggestion_cache_hit", { cacheKey, source: cached.source });
+      logger.info("suggestion_cache_hit", { source: cached.source });
       return cached as SuggestResult;
     }
 
     const geoapify = await fetchGeoapify(query, bias, region);
     if (geoapify.length) {
       suggestionCache.set(cacheKey, { suggestions: geoapify, source: "geoapify" });
-      logger.info("suggestions_fetched", { source: "geoapify", count: geoapify.length, cacheKey });
+      logger.info("suggestions_fetched", { source: "geoapify", count: geoapify.length });
       return { suggestions: geoapify, source: "geoapify" } as SuggestResult;
     }
 
     const photon = await fetchPhoton(query, bias, region);
     if (photon.length) {
       suggestionCache.set(cacheKey, { suggestions: photon, source: "photon" });
-      logger.info("suggestions_fetched", { source: "photon", count: photon.length, cacheKey });
+      logger.info("suggestions_fetched", { source: "photon", count: photon.length });
       return { suggestions: photon, source: "photon" } as SuggestResult;
     }
 
-    logger.info("suggestions_empty", { cacheKey });
+    logger.info("suggestions_empty");
     return { suggestions: [], source: "none" } as SuggestResult;
   });
 }

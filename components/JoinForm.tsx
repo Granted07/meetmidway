@@ -30,7 +30,6 @@ export default function JoinForm({ initialCode }: { initialCode: string }) {
 
   return (
     <main className="join">
-      <h1 className="sr-only">Join a session</h1>
       <div className="join-scene">
         <MeetScene nodes={nodes} busy={joining} />
       </div>
@@ -41,6 +40,8 @@ export default function JoinForm({ initialCode }: { initialCode: string }) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
       >
+        <h1>Join a session</h1>
+        <p className="hint">Enter the five-character code from your host or paste their invite link.</p>
         <CodeInput autoFocus value={code} onChange={setCode} onSubmit={submit} />
         <button type="button" className="btn-solid" disabled={!ready || joining} onClick={submit}>
           Join

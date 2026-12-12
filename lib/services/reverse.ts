@@ -13,7 +13,7 @@ export async function reverseGeocode(lat: number, lon: number): Promise<Suggesti
   let place: Suggestion | null = null;
   const apiKey = process.env.GEOAPIFY_API_KEY?.trim();
 
-  if (apiKey && geoapifyBudget.tryConsume(1)) {
+  if (apiKey && (await geoapifyBudget.tryConsume(1))) {
     const url = new URL("https://api.geoapify.com/v1/geocode/reverse");
     url.searchParams.set("lat", String(lat));
     url.searchParams.set("lon", String(lon));

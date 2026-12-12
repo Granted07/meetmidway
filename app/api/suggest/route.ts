@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { suggest, getSuggestionCacheKey } from "../../../lib/services/suggest";
+import { suggest } from "../../../lib/services/suggest";
 import { suggestionIpLimit } from "../../../lib/server/guards";
 import { logger } from "../../../lib/server/logger";
 
@@ -55,10 +55,10 @@ export async function GET(request: NextRequest) {
 
   const ip = getIp(request);
   if (!suggestionIpLimit.allow(ip)) {
-    logger.warn("suggestion_rate_limit", { ip });
+    logger.warn("suggestion_rate_limit");
     return NextResponse.json(
       { error: { code: "RATE_LIMITED", message: "Too many suggestion requests." } },
-      { status: 429, headers: { "Cache-Control": "private, max-age=600" } }
+      { status: 429, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -70,7 +70,6 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     logger.error("suggestion_request_failed", {
       errorMessage: error instanceof Error ? error.message : String(error),
-      cacheKey: getSuggestionCacheKey(query, bias, region),
     });
     return NextResponse.json(
       { suggestions: [], source: "none" },

@@ -25,7 +25,7 @@ export async function nearbyPlaces(lat: number, lon: number): Promise<Suggestion
   let suggestions: Suggestion[] = [];
   const apiKey = process.env.GEOAPIFY_API_KEY?.trim();
 
-  if (apiKey && geoapifyBudget.tryConsume(1)) {
+  if (apiKey && (await geoapifyBudget.tryConsume(1))) {
     const url = new URL("https://api.geoapify.com/v2/places");
     url.searchParams.set("categories", CATEGORIES);
     url.searchParams.set("filter", `circle:${lon},${lat},2500`);
